@@ -1,0 +1,18 @@
+{
+  "name": "Delivery Gone Wrong",
+  "short_name": "Oops Express",
+  "description": "Low-poly 3D physics-based delivery simulator set in Oopsville.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#222B36",
+  "theme_color": "#F5B942",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

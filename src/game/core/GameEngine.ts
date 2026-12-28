@@ -1,0 +1,692 @@
+import * as THREE from 'three';
+import { getMissionById, MISSIONS } from '../../data/missions';
+import { getDistrictNameAt, PLAYER_SPAWN, VAN_SPAWN } from '../../data/townLayout';
+import {
+  computePlayerModifiers,
+  computeVanStatsFromUpgrades,
+  tryPurchaseUpgrade,
+  type UpgradeId,
+  type UpgradeLevels,
+} from '../../data/upgrades';
+import { SaveRepository } from '../../persistence/SaveRepository';
+import { createDefaultSave, type SaveProfile } from '../../persistence/SaveSchema';
+import { clamp } from '../../utils/math';
+import { SoundManager, type AudioSettings } from '../audio/SoundManager';
+import { ThirdPersonCamera } from '../camera/ThirdPersonCamera';
+import { CargoBay } from '../cargo/CargoBay';
+import { ParticleSystem } from '../engine/ParticleSystem';
+import { PerformanceMonitor } from '../engine/PerformanceMonitor';
+import { detectDefaultQuality } from '../engine/QualityPresets';
+import { ThreeRenderer } from '../engine/ThreeRenderer';
+import { ComedyEventManager } from '../events/ComedyEventManager';
+import { MissionManager } from '../missions/MissionManager';
+import type { DeliveryRating, DeliveryResult } from '../missions/ScoringEngine';
+import { NpcManager } from '../npc/NpcManager';
+import { PackageManager } from '../packages/PackageManager';
+import { PhysicsWorld } from '../physics/PhysicsWorld';
+import { PlayerController } from '../player/PlayerController';
+import { InputManager } from '../ui/InputManager';
+import { VanVehicle, type VanStats } from '../vehicle/VanVehicle';
+import { buildOopsville, type WorldBuildResult } from '../world/OopsvilleBuilder';
+import { WorldMarkers } from '../world/WorldMarkers';
+import type { ControlMode, GameScreen, HudSnapshot, QualityPreset } from './GameTypes';
+
+const FIXED_DT = 1 / 60;
+
+export class GameEngine {
+  readonly renderer: ThreeRenderer;
+  readonly physics: PhysicsWorld;
+  readonly input: InputManager;
+  readonly cameraCtrl: ThirdPersonCamera;
+  readonly player: PlayerController;
+  readonly van: VanVehicle;
+  readonly cargoBay: CargoBay;
+  readonly packages: PackageManager;
+  readonly markers: WorldMarkers;
+  readonly missions: MissionManager;
+  readonly npcs: NpcManager;
+  readonly comedyEvents: ComedyEventManager;
+  readonly sound: SoundManager;
+  readonly particles: ParticleSystem;
+  readonly perf: PerformanceMonitor;
+  private readonly worldBuild: WorldBuildResult;
+  private readonly saveRepo = new SaveRepository();
+
+  private screen: GameScreen = 'menu';
+  private mode: ControlMode = 'walking';
+  private perfVisible = false;
+  private showTouchControls: boolean;
+  private hasSavedGame = false;
+  private profile: SaveProfile;
+  private vanStats: VanStats;
+  private lastResult: DeliveryResult | null = null;
+  private lastPlayedMissionId = 'm1';
+
+  private rafId = 0;
+  private lastTimeMs = 0;
+  private accumulator = 0;
+  private hudPublishAccum = 0;
+  private dropHoldSec = 0;
+  private wasDropHeld = false;
+  private wasHornHeld = false;
+  private disposed = false;
+
+  private readonly playerPosScratch = new THREE.Vector3();
+  private readonly vanPosScratch = new THREE.Vector3();
+  private readonly cargoPosScratch = new THREE.Vector3();
+  private readonly hudListeners = new Set<(snap: HudSnapshot) => void>();
+
+  private constructor(
+    container: HTMLElement,
+    physics: PhysicsWorld,
+    initialProfile: SaveProfile,
+    hasSavedGame: boolean
+  ) {
+    this.physics = physics;
+    this.profile = initialProfile;
+    this.hasSavedGame = hasSavedGame;
+    this.showTouchControls = initialProfile.settings.showTouchControls;
+    this.vanStats = computeVanStatsFromUpgrades(initialProfile.upgrades);
+
+    this.renderer = new ThreeRenderer(container, initialProfile.settings.quality);
+    this.input = new InputManager(this.renderer.renderer.domElement);
+    this.cameraCtrl = new ThirdPersonCamera();
+    this.perf = new PerformanceMonitor();
+    this.sound = new SoundManager();
+    this.sound.applySettings(initialProfile.settings.audio);
+
+    this.worldBuild = buildOopsville(this.renderer.scene, this.physics);
+    this.player = new PlayerController(this.physics, this.renderer.scene, PLAYER_SPAWN);
+    this.van = new VanVehicle(
+      this.physics,
+      this.renderer.scene,
+      { ...VAN_SPAWN, rotY: Math.PI },
+      this.vanStats
+    );
+    this.cargoBay = new CargoBay(this.van);
+    this.npcs = new NpcManager(this.renderer.scene);
+    this.comedyEvents = new ComedyEventManager(this.physics, this.renderer.scene);
+    this.particles = new ParticleSystem(this.renderer.scene);
+    this.packages = new PackageManager(this.physics, this.renderer.scene, {
+      onPickup: () => this.sound.playPickup(),
+      onDrop: () => this.sound.playDrop(),
+      onThrow: () => this.sound.playDrop(),
+      onLoad: () => this.sound.playPickup(),
+      onDamage: (pkg, damage) => {
+        if (pkg.spec.type === 'fragile') {
+          this.sound.playFragileHit();
+        } else {
+          this.sound.playCollision(damage / 35);
+        }
+        const t = pkg.rigidBody.translation();
+        this.particles.emitBurst(t, ['#F5B942', '#F16B59', '#FFFFFF'], 8, 3.8);
+        if (damage >= 10) {
+          this.cameraCtrl.triggerShake(0.24, 0.22);
+          const pos = this.van.getPosition(this.vanPosScratch);
+          this.npcs.triggerCrashReaction(pos);
+        }
+      },
+    });
+    this.applyUpgradeModifiers();
+
+    this.markers = new WorldMarkers(this.renderer.scene);
+    this.missions = new MissionManager(this.packages, this.markers);
+
+    this.missions.onResult((result) => {
+      this.lastResult = result;
+      this.npcs.setMissionCustomer(null);
+      if (result.completed) {
+        this.sound.playDeliverySuccess();
+        this.sound.playNpcChirp(true);
+        const pPos = this.player.getPosition(this.playerPosScratch);
+        this.particles.emitBurst(pPos, ['#50C878', '#F5B942', '#4E9ED8'], 18, 5.2);
+        this.profile.money += result.moneyEarned;
+        this.profile.experience += result.score;
+        this.profile.reputation = Math.max(0, this.profile.reputation + result.reputationEarned);
+        if (!this.profile.completedMissionIds.includes(result.missionId)) {
+          this.profile.completedMissionIds = [
+            ...this.profile.completedMissionIds,
+            result.missionId,
+          ];
+        }
+        this.updateBestRating(result.missionId, result.rating);
+        const idx = MISSIONS.findIndex((m) => m.id === result.missionId);
+        const nextMission = idx >= 0 ? MISSIONS[idx + 1] : undefined;
+        if (nextMission && !this.profile.unlockedMissionIds.includes(nextMission.id)) {
+          this.profile.unlockedMissionIds = [
+            ...this.profile.unlockedMissionIds,
+            nextMission.id,
+          ];
+        }
+      } else {
+        this.sound.playDeliveryFailure();
+        this.sound.playNpcChirp(false);
+        this.profile.reputation = Math.max(0, this.profile.reputation + result.reputationEarned);
+      }
+      this.hasSavedGame = true;
+      void this.persistProfile();
+      this.setScreen('results');
+    });
+
+    this.input.onPause(() => {
+      if (this.screen === 'playing') {
+        this.setScreen('paused');
+      } else if (this.screen === 'paused') {
+        this.setScreen('playing');
+      }
+    });
+
+    this.input.onTogglePerf(() => {
+      this.perfVisible = !this.perfVisible;
+      this.publishHud();
+    });
+
+    window.addEventListener('resize', this.onResize);
+    this.lastTimeMs = performance.now();
+    this.loop(this.lastTimeMs);
+  }
+
+  static async create(container: HTMLElement): Promise<GameEngine> {
+    const physics = await PhysicsWorld.create();
+    const isTouch =
+      'ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0;
+    const defaultQuality = detectDefaultQuality(isTouch);
+    const repo = new SaveRepository();
+    const { profile, hasExistingSave } = await repo.load(defaultQuality, isTouch);
+    const engine = new GameEngine(container, physics, profile, hasExistingSave);
+    (window as unknown as { __DGW_ENGINE__?: GameEngine }).__DGW_ENGINE__ = engine;
+    return engine;
+  }
+
+  private updateBestRating(missionId: string, rating: DeliveryRating): void {
+    const order: Record<DeliveryRating, number> = { S: 5, A: 4, B: 3, C: 2, F: 1 };
+    const prev = this.profile.bestRatings[missionId];
+    if (!prev || order[rating] > order[prev]) {
+      this.profile.bestRatings[missionId] = rating;
+    }
+  }
+
+  private applyUpgradeModifiers(): void {
+    this.vanStats = computeVanStatsFromUpgrades(this.profile.upgrades);
+    this.van.applyStats(this.vanStats);
+    const mods = computePlayerModifiers(this.profile.upgrades);
+    this.packages.setStrapsEnabled(mods.hasStraps);
+    this.packages.setImpactDamping(mods.cargoImpactDamping);
+  }
+
+  private async persistProfile(): Promise<void> {
+    this.profile.settings = {
+      quality: this.renderer.getQuality(),
+      showTouchControls: this.showTouchControls,
+      audio: this.sound.getSettings(),
+    };
+    await this.saveRepo.save(this.profile);
+  }
+
+  subscribeHud(listener: (snap: HudSnapshot) => void): () => void {
+    this.hudListeners.add(listener);
+    listener(this.buildSnapshot());
+    return () => {
+      this.hudListeners.delete(listener);
+    };
+  }
+
+  setScreen(screen: GameScreen): void {
+    this.screen = screen;
+    if (screen !== 'playing') {
+      this.sound.updateEngine(false, 0);
+    }
+    this.publishHud();
+  }
+
+  startNewGame(): void {
+    this.sound.unlock();
+    this.sound.playUiClick();
+    const currentSettings = {
+      quality: this.renderer.getQuality(),
+      showTouchControls: this.showTouchControls,
+      audio: this.sound.getSettings(),
+    };
+    this.profile = createDefaultSave(currentSettings.quality, currentSettings.showTouchControls);
+    this.profile.settings = currentSettings;
+    this.hasSavedGame = true;
+    this.applyUpgradeModifiers();
+    void this.persistProfile();
+
+    this.mode = 'walking';
+    this.lastResult = null;
+    this.player.setActive(true);
+    this.player.teleport(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z);
+    this.van.resetTo(VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z, Math.PI);
+    this.packages.clearAll();
+    this.npcs.setMissionCustomer(null);
+    this.dropHoldSec = 0;
+    this.wasDropHeld = false;
+    this.setScreen('playing');
+  }
+
+  continueGame(): void {
+    this.sound.unlock();
+    this.sound.playUiClick();
+    this.mode = 'walking';
+    this.player.setActive(true);
+    this.player.teleport(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z);
+    this.van.resetTo(VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z, Math.PI);
+    this.packages.clearAll();
+    this.npcs.setMissionCustomer(null);
+    this.setScreen('playing');
+  }
+
+  dismissTutorial(): void {
+    this.profile.tutorialSeen = true;
+    void this.persistProfile();
+    this.publishHud();
+  }
+
+  buyUpgrade(id: UpgradeId): boolean {
+    this.sound.unlock();
+    const res = tryPurchaseUpgrade(this.profile.money, this.profile.upgrades, id);
+    if (!res.ok) return false;
+    this.sound.playPickup();
+    this.profile.money = res.money;
+    this.profile.upgrades = res.levels;
+    this.hasSavedGame = true;
+    this.applyUpgradeModifiers();
+    void this.persistProfile();
+    this.publishHud();
+    return true;
+  }
+
+  acceptMission(missionId: string): void {
+    this.sound.unlock();
+    this.sound.playUiClick();
+    this.lastPlayedMissionId = missionId;
+    const mods = computePlayerModifiers(this.profile.upgrades);
+    this.missions.startMission(missionId, mods.hasScanner);
+    const def = getMissionById(missionId);
+    if (def) {
+      this.npcs.setMissionCustomer(def.destinationId, def.customerPersonality);
+    }
+    this.setScreen('playing');
+    this.publishHud();
+  }
+
+  retryLastMission(): void {
+    this.mode = 'walking';
+    this.player.setActive(true);
+    this.player.teleport(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z);
+    this.van.resetTo(VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z, Math.PI);
+    this.acceptMission(this.lastPlayedMissionId);
+  }
+
+  setQuality(quality: QualityPreset): void {
+    this.renderer.applyQuality(quality);
+    void this.persistProfile();
+    this.publishHud();
+  }
+
+  setPerfVisible(visible: boolean): void {
+    this.perfVisible = visible;
+    this.publishHud();
+  }
+
+  setShowTouchControls(show: boolean): void {
+    this.showTouchControls = show;
+    void this.persistProfile();
+    this.publishHud();
+  }
+
+  updateAudioSettings(next: Partial<AudioSettings>): void {
+    this.sound.unlock();
+    this.sound.applySettings(next);
+    void this.persistProfile();
+    this.publishHud();
+  }
+
+  private getInteractionPrompt(): string | null {
+    if (this.mode === 'driving') {
+      return this.van.isOverturned()
+        ? 'Press R to Recover Van · E to Exit'
+        : null;
+    }
+
+    const pPos = this.player.getPosition(this.playerPosScratch);
+    const carried = this.packages.getCarriedPackage();
+    const rearPos = this.cargoBay.getRearTailgateWorldPos(this.cargoPosScratch);
+    const distToCargo = pPos.distanceTo(rearPos);
+    const distToVan = pPos.distanceTo(this.van.getPosition(this.vanPosScratch));
+
+    if (carried && this.missions.isPlayerInDeliveryZone(pPos)) {
+      return 'Press E to Deliver Package!';
+    }
+
+    if (carried) {
+      if (distToCargo <= 3.2 || distToVan <= 3.5) {
+        return 'Press E to Load into Van Cargo · G to Drop / Hold G to Throw';
+      }
+      return 'Press G to Drop · Hold G to Throw';
+    }
+
+    const loadedPkg = this.packages.findLoadedPackageInCargo(this.cargoBay);
+    const cabPos = this.cargoBay.getCabDoorWorldPos(this.vanPosScratch);
+    const distToCab = pPos.distanceTo(cabPos);
+    if (loadedPkg && distToCargo <= 3.4 && distToCargo < distToCab) {
+      return `Press E to Unload ${loadedPkg.spec.name}`;
+    }
+
+    const nearPkg = this.packages.findNearestPickupable(pPos, 2.5);
+    if (nearPkg) {
+      return `Press E to Pick Up ${nearPkg.spec.name}`;
+    }
+
+    if (distToVan <= 4.0) {
+      return 'Press E to Drive Oops Van';
+    }
+    return null;
+  }
+
+  private handleInteract(): void {
+    if (this.mode === 'driving') {
+      const exitPos = this.van.getExitPosition();
+      this.player.teleport(exitPos.x, exitPos.y, exitPos.z);
+      this.player.setActive(true);
+      this.mode = 'walking';
+      this.sound.updateEngine(false, 0);
+      this.publishHud();
+      return;
+    }
+
+    const pPos = this.player.getPosition(this.playerPosScratch);
+    const carried = this.packages.getCarriedPackage();
+
+    if (carried && this.missions.tryDeliverCarried(pPos)) {
+      this.publishHud();
+      return;
+    }
+
+    const rearPos = this.cargoBay.getRearTailgateWorldPos(this.cargoPosScratch);
+    const distToCargo = pPos.distanceTo(rearPos);
+    const distToVan = pPos.distanceTo(this.van.getPosition(this.vanPosScratch));
+
+    if (carried) {
+      if (distToCargo <= 3.2 || distToVan <= 3.5) {
+        this.packages.loadCarriedIntoCargo(this.cargoBay);
+        this.publishHud();
+      }
+      return;
+    }
+
+    const loadedPkg = this.packages.findLoadedPackageInCargo(this.cargoBay);
+    const cabPos = this.cargoBay.getCabDoorWorldPos(this.vanPosScratch);
+    const distToCab = pPos.distanceTo(cabPos);
+    if (loadedPkg && distToCargo <= 3.4 && distToCargo < distToCab) {
+      this.packages.pickupPackage(loadedPkg);
+      this.publishHud();
+      return;
+    }
+
+    const nearPkg = this.packages.findNearestPickupable(pPos, 2.5);
+    if (nearPkg) {
+      this.packages.pickupPackage(nearPkg);
+      this.publishHud();
+      return;
+    }
+
+    if (distToVan <= 4.0) {
+      this.mode = 'driving';
+      this.player.setActive(false);
+      this.sound.unlock();
+      this.publishHud();
+    }
+  }
+
+  private handleDropThrow(dt: number, dropHeld: boolean, throwBonus: number): void {
+    const carried = this.packages.getCarriedPackage();
+    if (!carried) {
+      this.dropHoldSec = 0;
+      this.wasDropHeld = false;
+      return;
+    }
+
+    if (dropHeld) {
+      this.dropHoldSec += dt;
+      this.wasDropHeld = true;
+    } else if (this.wasDropHeld) {
+      const throwPower =
+        this.dropHoldSec >= 0.25
+          ? clamp(((this.dropHoldSec - 0.25) / 0.85) * throwBonus, 0.2, 1.25)
+          : 0;
+      this.packages.dropCarried(this.player, throwPower);
+      this.dropHoldSec = 0;
+      this.wasDropHeld = false;
+      this.publishHud();
+    }
+  }
+
+  private loop = (nowMs: number): void => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.loop);
+
+    const rawDt = Math.min(0.1, Math.max(0.001, (nowMs - this.lastTimeMs) / 1000));
+    this.lastTimeMs = nowMs;
+
+    let physicsMs = 0;
+
+    if (this.screen === 'playing') {
+      const inputState = this.input.consumeState();
+      this.cameraCtrl.addLookDelta(inputState.lookDeltaX, inputState.lookDeltaY);
+
+      const mods = computePlayerModifiers(this.profile.upgrades);
+
+      if (inputState.interactPressed) {
+        this.handleInteract();
+      }
+      if (this.mode === 'walking') {
+        this.handleDropThrow(rawDt, inputState.dropHeld, mods.throwBonus);
+      } else {
+        if (inputState.recoverPressed) {
+          this.van.recoverUpright();
+        }
+        if (inputState.hornHeld && !this.wasHornHeld) {
+          this.sound.playHorn();
+          this.npcs.triggerHornReaction(this.van.getPosition(this.vanPosScratch));
+        }
+        this.wasHornHeld = inputState.hornHeld;
+      }
+
+      const carried = this.packages.getCarriedPackage();
+
+      if (this.comedyEvents.isSlipperyActive()) {
+        this.van.applyStats({ ...this.vanStats, sideFriction: 1.3 });
+      } else {
+        this.van.applyStats(this.vanStats);
+      }
+
+      const carryWeightFactor = carried
+        ? Math.min(1, carried.spec.carrySpeedFactor * mods.carryWeightBonus)
+        : 1;
+
+      this.accumulator += rawDt;
+      let subSteps = 0;
+      while (this.accumulator >= FIXED_DT && subSteps < 6) {
+        if (this.mode === 'walking') {
+          this.player.step(FIXED_DT, {
+            moveX: inputState.moveX,
+            moveY: inputState.moveY,
+            cameraYaw: this.cameraCtrl.getYaw(),
+            sprint: inputState.sprint,
+            jumpPressed: inputState.jumpPressed,
+            carrying: Boolean(carried),
+            carryWeightFactor,
+            speedBonusMultiplier: mods.walkSpeedMultiplier,
+          });
+          this.van.step(FIXED_DT, null);
+        } else {
+          this.van.step(FIXED_DT, {
+            throttle: inputState.moveY,
+            steer: inputState.moveX,
+            handbrake: inputState.handbrake,
+            horn: inputState.hornHeld,
+          });
+        }
+        inputState.jumpPressed = false;
+        physicsMs += this.physics.step();
+        this.van.syncVisuals();
+        this.packages.step(FIXED_DT, nowMs, this.player, this.van, this.cargoBay);
+        this.accumulator -= FIXED_DT;
+        subSteps += 1;
+      }
+
+      const activeFocus =
+        this.mode === 'driving'
+          ? this.van.getPosition(this.vanPosScratch)
+          : this.player.getPosition(this.playerPosScratch);
+
+      const prevTarget = this.missions.getCurrentTargetSpot()?.id ?? null;
+      this.missions.step(rawDt, activeFocus);
+      const nextTarget = this.missions.getCurrentTargetSpot()?.id ?? null;
+      if (nextTarget && nextTarget !== prevTarget && this.missions.getStage() === 'to_destination') {
+        const def = this.missions.getActiveMission();
+        if (def) this.npcs.setMissionCustomer(nextTarget, def.customerPersonality);
+      }
+
+      this.markers.update(rawDt);
+      this.particles.update(rawDt);
+      this.npcs.step(rawDt, activeFocus);
+      this.comedyEvents.step(
+        rawDt,
+        nowMs / 1000,
+        this.missions.getActiveMission()?.id ?? null,
+        this.mode === 'driving',
+        this.van,
+        this.packages,
+        this.npcs
+      );
+      this.sound.updateEngine(this.mode === 'driving', this.van.getSpeedMs());
+    } else {
+      this.input.consumeState();
+      this.accumulator = 0;
+    }
+
+    const focusPos =
+      this.mode === 'driving'
+        ? this.van.getPosition(this.vanPosScratch)
+        : this.player.getPosition(this.playerPosScratch);
+
+    this.cameraCtrl.update(
+      this.renderer.camera,
+      this.physics,
+      {
+        x: focusPos.x,
+        y: focusPos.y,
+        z: focusPos.z,
+        speed: this.mode === 'driving' ? Math.abs(this.van.getSpeedMs()) : this.player.getSpeed(),
+        mode: this.mode,
+      },
+      rawDt
+    );
+
+    this.renderer.updateShadowFocus(focusPos.x, focusPos.z);
+    this.renderer.render();
+    this.perf.recordFrame(rawDt, physicsMs, this.renderer.renderer);
+
+    this.hudPublishAccum += rawDt;
+    if (this.hudPublishAccum >= 0.08) {
+      this.hudPublishAccum = 0;
+      this.publishHud();
+    }
+  };
+
+  buildSnapshot(): HudSnapshot {
+    const focusPos =
+      this.mode === 'driving'
+        ? this.van.getPosition(this.vanPosScratch)
+        : this.player.getPosition(this.playerPosScratch);
+    const carried = this.packages.getCarriedPackage();
+    const cargoCount = this.packages
+      .getAllPackages()
+      .filter((p) => p.state === 'loaded').length;
+
+    return {
+      screen: this.screen,
+      mode: this.mode,
+      district: getDistrictNameAt(focusPos.x, focusPos.z),
+      playerPos: {
+        x: Number(focusPos.x.toFixed(1)),
+        y: Number(focusPos.y.toFixed(1)),
+        z: Number(focusPos.z.toFixed(1)),
+      },
+      speedKmh: Math.round(
+        (this.mode === 'driving'
+          ? Math.abs(this.van.getSpeedMs())
+          : this.player.getSpeed()) * 3.6
+      ),
+      isGrounded: this.player.isGrounded(),
+      isSprinting: this.player.isSprinting(),
+      vanOverturned: this.van.isOverturned(),
+      carriedPackage: carried
+        ? {
+            id: carried.id,
+            name: carried.spec.name,
+            hp: Math.round(carried.hp),
+            maxHp: carried.maxHp,
+          }
+        : null,
+      throwCharge01:
+        this.wasDropHeld && this.dropHoldSec >= 0.25
+          ? clamp((this.dropHoldSec - 0.25) / 0.85, 0, 1)
+          : 0,
+      cargoCount,
+      mission: this.missions.getHudState(focusPos),
+      missionNotice: this.missions.getNoticeBanner(),
+      npcReaction: this.npcs.getReactionBanner(),
+      comedyBanner: this.comedyEvents.getEventBanner(),
+      lastResult: this.lastResult,
+      unlockedMissionIds: this.profile.unlockedMissionIds,
+      completedMissionIds: this.profile.completedMissionIds,
+      upgrades: this.profile.upgrades as UpgradeLevels,
+      money: this.profile.money,
+      experience: this.profile.experience,
+      reputation: this.profile.reputation,
+      hasSavedGame: this.hasSavedGame,
+      tutorialSeen: this.profile.tutorialSeen,
+      audio: this.sound.getSettings(),
+      interactionPrompt: this.getInteractionPrompt(),
+      quality: this.renderer.getQuality(),
+      perfVisible: this.perfVisible,
+      showTouchControls: this.showTouchControls,
+      perf: this.perf.getMetrics(),
+    };
+  }
+
+  private publishHud(): void {
+    const snap = this.buildSnapshot();
+    for (const listener of this.hudListeners) {
+      listener(snap);
+    }
+  }
+
+  private onResize = (): void => {
+    const parent = this.renderer.renderer.domElement.parentElement;
+    if (!parent) return;
+    this.renderer.resize(parent.clientWidth, parent.clientHeight);
+  };
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.onResize);
+    this.input.dispose();
+    this.sound.dispose();
+    this.particles.dispose(this.renderer.scene);
+    this.comedyEvents.dispose();
+    this.npcs.dispose();
+    this.markers.dispose(this.renderer.scene);
+    this.packages.dispose();
+    this.van.dispose(this.renderer.scene);
+    this.player.dispose(this.renderer.scene);
+    this.worldBuild.dispose();
+    this.physics.dispose();
+    this.renderer.dispose();
+  }
+}

@@ -1,0 +1,337 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { GameEngine } from '../game/core/GameEngine';
+import type { HudSnapshot } from '../game/core/GameTypes';
+import { GarageModal } from './components/GarageModal';
+import { HowToPlayModal } from './components/HowToPlayModal';
+import { MissionBoardModal } from './components/MissionBoardModal';
+import { MobileControls } from './components/MobileControls';
+import { ResultScreen } from './components/ResultScreen';
+import { SettingsModal } from './components/SettingsModal';
+
+export const App: React.FC = () => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [modal, setModal] = useState<'none' | 'missions' | 'garage' | 'settings' | 'howto'>('none');
+
+  useEffect(() => {
+    const container = viewportRef.current;
+    if (!container) return;
+
+    let mounted = true;
+    let unsubscribe: (() => void) | null = null;
+
+    GameEngine.create(container)
+      .then((engine) => {
+        if (!mounted) {
+          engine.dispose();
+          return;
+        }
+        engineRef.current = engine;
+        unsubscribe = engine.subscribeHud((snap) => setHud(snap));
+      })
+      .catch((err: unknown) => {
+        if (!mounted) return;
+        setBootError(err instanceof Error ? err.message : String(err));
+      });
+
+    return () => {
+      mounted = false;
+      unsubscribe?.();
+      engineRef.current?.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  const engine = engineRef.current;
+
+  return (
+    <div className="game-shell">
+      <div ref={viewportRef} className="viewport-layer" data-testid="game-viewport" />
+
+      {bootError && (
+        <div className="overlay-backdrop">
+          <div className="menu-panel">
+            <h1 className="game-logo">Failed to Initialize 3D Engine</h1>
+            <p className="game-tagline">{bootError}</p>
+          </div>
+        </div>
+      )}
+
+      {hud && hud.screen === 'playing' && (
+        <div className="hud-layer">
+          <div className="hud-top">
+            <div className="hud-card" data-testid="hud-location">
+              <div className="hud-title">
+                {hud.district} · <span data-testid="hud-money">${hud.money}</span> · Rep{' '}
+                {hud.reputation}
+              </div>
+              {hud.mission ? (
+                <>
+                  <div className="hud-value" data-testid="hud-mission-title">
+                    {hud.mission.title} · {hud.mission.timeRemainingSec}s
+                  </div>
+                  <div className="hud-sub" data-testid="hud-mission-obj">
+                    {hud.mission.objectiveText} ({hud.mission.distanceMeters}m)
+                  </div>
+                  <div className="hud-sub">
+                    Package HP: {hud.mission.packageConditionPct}% · Cargo: {hud.cargoCount}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="hud-value">No Active Contract</div>
+                  <div className="hud-sub">
+                    {hud.mode === 'driving' ? 'Driving Van' : 'On Foot'} · {hud.speedKmh} km/h
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ marginTop: 8 }}
+                    data-testid="quick-accept-m1"
+                    onClick={() => engine?.acceptMission('m1')}
+                  >
+                    Accept Next Job
+                  </button>
+                </>
+              )}
+              {hud.carriedPackage && (
+                <div className="hud-sub" data-testid="carried-package-hud">
+                  Carrying: {hud.carriedPackage.name} ({hud.carriedPackage.hp}/
+                  {hud.carriedPackage.maxHp} HP)
+                  {hud.throwCharge01 > 0 && (
+                    <span> · Throw {Math.round(hud.throwCharge01 * 100)}%</span>
+                  )}
+                </div>
+              )}
+              {!hud.tutorialSeen && !hud.mission && (
+                <div className="hud-sub" style={{ marginTop: 6, color: 'var(--color-yellow)' }}>
+                  Tip: Accept a job, load the box in your van, and deliver to earn upgrade cash!{' '}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ padding: '2px 6px', fontSize: 10 }}
+                    onClick={() => engine?.dismissTutorial()}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+              {hud.perfVisible && (
+                <div className="perf-panel" data-testid="perf-panel">
+                  FPS: {hud.perf.fps} ({hud.perf.frameMs} ms) | Phys: {hud.perf.physicsMs} ms
+                  <br />
+                  Draws: {hud.perf.drawCalls} | Tris: {hud.perf.triangles} | Geo: {hud.perf.geometries}
+                </div>
+              )}
+            </div>
+
+            <div className="hud-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                data-testid="open-missions-btn"
+                onClick={() => setModal('missions')}
+              >
+                Missions
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                data-testid="open-garage-btn"
+                onClick={() => setModal('garage')}
+              >
+                Garage
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => engine?.setPerfVisible(!hud.perfVisible)}
+              >
+                {hud.perfVisible ? 'Hide Stats' : 'Stats (F3)'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => engine?.setScreen('paused')}
+              >
+                Pause (Esc)
+              </button>
+            </div>
+          </div>
+
+          <div className="hud-bottom" style={{ flexDirection: 'column', alignItems: 'center' }}>
+            {(hud.comedyBanner || hud.npcReaction || hud.missionNotice) && (
+              <div className="notice-banner" data-testid="mission-notice">
+                {hud.comedyBanner ?? hud.npcReaction ?? hud.missionNotice}
+              </div>
+            )}
+            {hud.interactionPrompt && (
+              <div className="prompt-pill" data-testid="interaction-prompt">
+                {hud.interactionPrompt}
+              </div>
+            )}
+            {!hud.showTouchControls && (
+              <div className="controls-bar">
+                {hud.mode === 'driving'
+                  ? 'W/S: Gas/Rev · A/D: Steer · Space: Handbrake · H: Horn · R: Flip · E: Exit Van'
+                  : 'WASD: Move · Shift: Sprint · Space: Jump · E: Interact/Deliver · G: Drop/Throw'}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {hud && hud.screen === 'playing' && hud.showTouchControls && engine && modal === 'none' && (
+        <MobileControls
+          input={engine.input}
+          mode={hud.mode}
+          vanOverturned={hud.vanOverturned}
+        />
+      )}
+
+      {hud && modal === 'missions' && (
+        <MissionBoardModal
+          unlockedMissionIds={hud.unlockedMissionIds}
+          activeMissionId={hud.mission?.missionId ?? null}
+          onAccept={(id) => {
+            setModal('none');
+            engine?.acceptMission(id);
+          }}
+          onClose={() => setModal('none')}
+        />
+      )}
+
+      {hud && modal === 'garage' && (
+        <GarageModal
+          money={hud.money}
+          upgrades={hud.upgrades}
+          onBuy={(id) => engine?.buyUpgrade(id)}
+          onClose={() => setModal('none')}
+        />
+      )}
+
+      {hud && modal === 'settings' && (
+        <SettingsModal
+          quality={hud.quality}
+          showTouchControls={hud.showTouchControls}
+          audio={hud.audio}
+          onQuality={(q) => engine?.setQuality(q)}
+          onToggleTouch={() => engine?.setShowTouchControls(!hud.showTouchControls)}
+          onAudioChange={(next) => engine?.updateAudioSettings(next)}
+          onClose={() => setModal('none')}
+        />
+      )}
+
+      {modal === 'howto' && <HowToPlayModal onClose={() => setModal('none')} />}
+
+      {hud && hud.screen === 'results' && hud.lastResult && modal === 'none' && (
+        <ResultScreen
+          result={hud.lastResult}
+          onContinue={() => engine?.setScreen('playing')}
+          onRetry={() => engine?.retryLastMission()}
+        />
+      )}
+
+      {hud && hud.screen === 'menu' && modal === 'none' && (
+        <div className="overlay-backdrop" data-testid="main-menu">
+          <div className="menu-panel">
+            <div>
+              <h1 className="game-logo">DELIVERY GONE WRONG</h1>
+              <p className="game-tagline">
+                &ldquo;Deliver it. Don&apos;t destroy it. Probably.&rdquo;
+              </p>
+            </div>
+
+            {hud.hasSavedGame && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-testid="continue-button"
+                onClick={() => engine?.continueGame()}
+              >
+                Continue Career (${hud.money} · {hud.unlockedMissionIds.length}/8 Missions)
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={hud.hasSavedGame ? 'btn btn-secondary' : 'btn btn-primary'}
+              data-testid="play-button"
+              onClick={() => engine?.startNewGame()}
+            >
+              New Game
+            </button>
+
+            <div className="hud-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ flex: 1 }}
+                data-testid="menu-garage-btn"
+                onClick={() => setModal('garage')}
+              >
+                Garage
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ flex: 1 }}
+                data-testid="menu-settings-btn"
+                onClick={() => setModal('settings')}
+              >
+                Settings
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ flex: 1 }}
+                data-testid="menu-howto-btn"
+                onClick={() => setModal('howto')}
+              >
+                How to Play
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {hud && hud.screen === 'paused' && modal === 'none' && (
+        <div className="overlay-backdrop" data-testid="pause-menu">
+          <div className="menu-panel">
+            <h2 className="game-logo">PAUSED</h2>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => engine?.setScreen('playing')}
+            >
+              Resume
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => engine?.retryLastMission()}
+            >
+              Restart Mission
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setModal('settings')}
+            >
+              Settings
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => engine?.setScreen('menu')}
+            >
+              Return to Main Menu
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
