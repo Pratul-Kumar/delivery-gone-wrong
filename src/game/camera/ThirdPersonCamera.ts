@@ -43,6 +43,7 @@ export class ThirdPersonCamera {
   }
 
   update(
+    camera: THREE.PerspectiveCamera,
     dt: number,
     targetPos: THREE.Vector3,
     targetYaw: number,
@@ -111,19 +112,19 @@ export class ThirdPersonCamera {
         : 60;
     if (Math.abs(targetFov - this.currentFov) > 0.04) {
       this.currentFov += (targetFov - this.currentFov) * dampFactor(7.5, safeDt);
-      this.camera.fov = this.currentFov;
-      this.camera.updateProjectionMatrix();
+      camera.fov = this.currentFov;
+      camera.updateProjectionMatrix();
     }
 
-    this.camera.position.copy(this.currentPos);
+    camera.position.copy(this.currentPos);
     if (this.shakeIntensity > 0.004) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity;
-      this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity * 0.8;
+      camera.position.x += (Math.random() - 0.5) * this.shakeIntensity;
+      camera.position.y += (Math.random() - 0.5) * this.shakeIntensity * 0.8;
       this.shakeIntensity *= Math.exp(-10 * safeDt);
     } else {
       this.shakeIntensity = 0;
     }
 
-    this.camera.lookAt(this.currentLook);
+    camera.lookAt(this.currentLook);
   }
 }

@@ -715,9 +715,10 @@ export class GameEngine {
         : this.player.getInterpolatedPosition(this.playerPosScratch);
 
     this.cameraCtrl.update(
+      this.renderer.camera,
       rawDt,
       focusPos,
-      this.mode === 'driving' ? this.van.getHeadingYaw() : this.cameraCtrl.getYaw(),
+      this.mode === 'driving' ? this.van.getHeadingYaw() : 0,
       this.mode === 'driving' ? 'driving' : 'on_foot',
       this.van.getSpeedKmh(),
       this.physics,
