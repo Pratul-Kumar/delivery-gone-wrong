@@ -357,7 +357,7 @@ export class GameEngine {
 
   setQuality(quality: QualityPreset): void {
     this.renderer.applyQuality(quality);
-    this.chunkStreamer.setRadius(1);
+    this.chunkStreamer.setRadius(quality === 'low' ? 1 : 2);
     this.lakeWater.setPlanarEnabled(quality === 'high');
     this.weatherGrass.applyQuality(quality);
     void this.persistProfile();
@@ -709,14 +709,19 @@ export class GameEngine {
       this.markers.update(rawDt);
       if (this.mode === 'driving') {
         const vanSpeed = Math.abs(this.van.getSpeedMs());
-        if (vanSpeed > 2.5 && Math.random() < 0.35) {
+        const isDrifting = this.van.isDrifting();
+        if ((vanSpeed > 2.5 && Math.random() < 0.35) || (isDrifting && Math.random() < 0.85)) {
           const rear = this.cargoBay.getRearTailgateWorldPos(this.cargoPosScratch);
           this.particles.emitSmoke(
-            { x: rear.x, y: rear.y - 0.15, z: rear.z },
+            {
+              x: rear.x + (isDrifting ? (Math.random() - 0.5) * 1.4 : 0),
+              y: rear.y - 0.2,
+              z: rear.z,
+            },
             0,
-            0.85,
+            isDrifting ? 1.4 : 0.85,
             0,
-            vanSpeed > 12 ? 0.72 : 0.48
+            isDrifting ? 1.15 : vanSpeed > 12 ? 0.72 : 0.48
           );
         }
         this.renderer.setMotionBlur(clamp((vanSpeed - 16) / 28, 0, 0.35));

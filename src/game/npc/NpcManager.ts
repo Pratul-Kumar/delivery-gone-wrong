@@ -20,6 +20,7 @@ interface NpcActor {
 
 interface TrafficCar {
   mesh: THREE.Group;
+  wheels: THREE.Mesh[];
   waypoints: Array<{ x: number; z: number }>;
   wpIndex: number;
   pos: THREE.Vector3;
@@ -167,33 +168,117 @@ export class NpcManager {
       { x: 124, z: 100 },
       { x: -124, z: 100 },
     ];
-    const carColors = ['#F16B59', '#4E9ED8'];
+    const carColors = ['#E11D48', '#2563EB', '#10B981', '#F59E0B', '#E2E8F0'];
+
+    const chassisGeo = new THREE.BoxGeometry(1.94, 0.56, 4.1);
+    const hoodGeo = new THREE.BoxGeometry(1.86, 0.22, 1.15);
+    const cabinGeo = new THREE.BoxGeometry(1.66, 0.56, 1.92);
+    const windshieldGeo = new THREE.BoxGeometry(1.52, 0.44, 0.1);
+    const sideWinGeo = new THREE.BoxGeometry(1.7, 0.4, 1.38);
+    const bumperGeo = new THREE.BoxGeometry(2.0, 0.2, 0.2);
+    const lightGeo = new THREE.BoxGeometry(0.32, 0.14, 0.08);
+    const tireGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.26, 16);
+    tireGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.28, 10);
+    rimGeo.rotateZ(Math.PI / 2);
+
+    const glassMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.15, metalness: 0.4 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: '#1F2937', roughness: 0.78 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.3, metalness: 0.6 });
+    const headMat = new THREE.MeshStandardMaterial({ color: '#FEF9C3', emissive: '#FDE047', emissiveIntensity: 0.8 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: '#DC2626', emissive: '#EF4444', emissiveIntensity: 0.6 });
+
+    this.trafficGeos.push(
+      chassisGeo,
+      hoodGeo,
+      cabinGeo,
+      windshieldGeo,
+      sideWinGeo,
+      bumperGeo,
+      lightGeo,
+      tireGeo,
+      rimGeo
+    );
+    this.trafficMats.push(glassMat, trimMat, rimMat, headMat, tailMat);
+
     carColors.forEach((col, idx) => {
       const group = new THREE.Group();
-      const bodyGeo = new THREE.BoxGeometry(1.9, 0.8, 3.6);
-      const cabinGeo = new THREE.BoxGeometry(1.6, 0.6, 1.8);
-      const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.55 });
-      const cabinMat = new THREE.MeshStandardMaterial({ color: '#CBE4F9', roughness: 0.3 });
-      this.trafficGeos.push(bodyGeo, cabinGeo);
-      this.trafficMats.push(bodyMat, cabinMat);
+      const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.38, metalness: 0.22 });
+      this.trafficMats.push(bodyMat);
 
-      const body = new THREE.Mesh(bodyGeo, bodyMat);
-      body.position.y = 0.55;
-      body.castShadow = true;
-      const cabin = new THREE.Mesh(cabinGeo, cabinMat);
-      cabin.position.set(0, 1.18, -0.1);
-      group.add(body, cabin);
+      const chassis = new THREE.Mesh(chassisGeo, bodyMat);
+      chassis.position.set(0, 0.56, 0);
+      chassis.castShadow = true;
+      chassis.receiveShadow = true;
 
-      const startWp = loop[(idx * 2) % loop.length]!;
-      group.position.set(startWp.x, 0.06, startWp.z);
+      const hood = new THREE.Mesh(hoodGeo, bodyMat);
+      hood.position.set(0, 0.82, 1.38);
+      hood.rotation.x = 0.08;
+
+      const cabin = new THREE.Mesh(cabinGeo, bodyMat);
+      cabin.position.set(0, 1.12, -0.15);
+      cabin.castShadow = true;
+
+      const frontWind = new THREE.Mesh(windshieldGeo, glassMat);
+      frontWind.position.set(0, 1.1, 0.82);
+      frontWind.rotation.x = -0.38;
+
+      const rearWind = new THREE.Mesh(windshieldGeo, glassMat);
+      rearWind.position.set(0, 1.1, -1.12);
+      rearWind.rotation.x = 0.35;
+
+      const sideWin = new THREE.Mesh(sideWinGeo, glassMat);
+      sideWin.position.set(0, 1.12, -0.15);
+
+      const frontBumper = new THREE.Mesh(bumperGeo, trimMat);
+      frontBumper.position.set(0, 0.34, 2.04);
+      const rearBumper = new THREE.Mesh(bumperGeo, trimMat);
+      rearBumper.position.set(0, 0.34, -2.04);
+
+      group.add(chassis, hood, cabin, frontWind, rearWind, sideWin, frontBumper, rearBumper);
+
+      for (const sx of [-0.66, 0.66]) {
+        const hl = new THREE.Mesh(lightGeo, headMat);
+        hl.position.set(sx, 0.62, 2.05);
+        const tl = new THREE.Mesh(lightGeo, tailMat);
+        tl.position.set(sx, 0.62, -2.05);
+        group.add(hl, tl);
+      }
+
+      const wheels: THREE.Mesh[] = [];
+      const wheelCoords: Array<[number, number]> = [
+        [-0.92, 1.28],
+        [0.92, 1.28],
+        [-0.92, -1.28],
+        [0.92, -1.28],
+      ];
+      for (const [wx, wz] of wheelCoords) {
+        const tire = new THREE.Mesh(tireGeo, trimMat);
+        tire.position.set(wx, 0.35, wz);
+        tire.castShadow = true;
+        const rim = new THREE.Mesh(rimGeo, rimMat);
+        tire.add(rim);
+        group.add(tire);
+        wheels.push(tire);
+      }
+
+      const wpIndex = idx % loop.length;
+      const startWp = loop[wpIndex]!;
+      const nextWp = loop[(wpIndex + 1) % loop.length]!;
+      const startPos = new THREE.Vector3(startWp.x, 0.06, startWp.z).lerp(
+        new THREE.Vector3(nextWp.x, 0.06, nextWp.z),
+        (idx * 0.23) % 0.85
+      );
+      group.position.copy(startPos);
       this.scene.add(group);
       this.trafficCars.push({
         mesh: group,
+        wheels,
         waypoints: loop,
-        wpIndex: (idx * 2 + 1) % loop.length,
-        pos: new THREE.Vector3(startWp.x, 0.06, startWp.z),
+        wpIndex: (wpIndex + 1) % loop.length,
+        pos: startPos,
         yaw: 0,
-        speed: 8.5,
+        speed: 9.2 + (idx % 2) * 1.4,
       });
     });
   }
@@ -343,11 +428,15 @@ export class NpcManager {
         const curSpeed = distToPlayer < 10 ? 0.5 : car.speed;
         car.pos.x += (dx / d) * curSpeed * dt;
         car.pos.z += (dz / d) * curSpeed * dt;
-        car.mesh.visible = distToPlayer <= 165;
+        car.mesh.visible = distToPlayer <= 280;
         if (car.mesh.visible) {
           car.yaw = Math.atan2(dx, dz);
           car.mesh.position.copy(car.pos);
           car.mesh.rotation.y = car.yaw;
+          const spinDelta = (curSpeed / 0.35) * dt;
+          for (const w of car.wheels) {
+            w.rotation.x += spinDelta;
+          }
         }
       }
     }

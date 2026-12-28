@@ -20,7 +20,7 @@ export class ThirdPersonCamera {
   private lastTargetYaw = 0;
 
   constructor(aspect = 16 / 9) {
-    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.2, 520);
+    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.2, 900);
     this.camera.position.copy(this.currentPos);
   }
 

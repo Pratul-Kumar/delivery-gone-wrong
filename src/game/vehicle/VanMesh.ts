@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   getCarFlakeNormalMap,
+  getCargoBedRibTexture,
   getSignTexture,
   getTireTreadTexture,
   getVanPanelTexture,
@@ -66,7 +67,13 @@ export class VanMesh {
     const glassMat = trackMat(
       new THREE.MeshStandardMaterial({ color: '#9BD5F7', roughness: 0.18, metalness: 0.2 })
     );
-    const floorMat = trackMat(new THREE.MeshStandardMaterial({ color: '#58626E', roughness: 0.85 }));
+    const floorMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: getCargoBedRibTexture(),
+        roughness: 0.82,
+        metalness: 0.15,
+      })
+    );
     const tireMat = trackMat(
       new THREE.MeshStandardMaterial({ map: getTireTreadTexture(), roughness: 0.88 })
     );
@@ -222,22 +229,49 @@ export class VanMesh {
     archBar.position.set(0, 1.62, -2.15);
     this.chassisGroup.add(archBar);
 
-    // 4 Wheel Visuals with treaded tires & hubs
-    const tireGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.38, 0.28, 16));
+    // Cargo Bed Tie-Down Straps + Wheel-Well Humps (holds parcel securely)
+    const strapMat = trackMat(new THREE.MeshStandardMaterial({ color: '#D97706', roughness: 0.65 }));
+    const wellGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.28, 0.78));
+    for (const side of [-0.74, 0.74]) {
+      const well = new THREE.Mesh(wellGeo, yellowMat);
+      well.position.set(side, 0.54, -1.35);
+      this.chassisGroup.add(well);
+    }
+    const strapGeo = trackGeo(new THREE.BoxGeometry(1.76, 0.04, 0.09));
+    const strap1 = new THREE.Mesh(strapGeo, strapMat);
+    strap1.position.set(0, 0.92, -0.85);
+    strap1.rotation.y = 0.28;
+    const strap2 = new THREE.Mesh(strapGeo, strapMat);
+    strap2.position.set(0, 0.92, -0.85);
+    strap2.rotation.y = -0.28;
+    this.chassisGroup.add(strap1, strap2);
+
+    // 4 Sculpted 3D Wheels with treaded tires, alloy dish, 5 spokes & lug hub
+    const tireGeo = trackGeo(new THREE.CylinderGeometry(0.39, 0.39, 0.32, 20));
     tireGeo.rotateZ(Math.PI / 2);
-    const hubGeo = trackGeo(new THREE.CylinderGeometry(0.21, 0.21, 0.3, 10));
-    hubGeo.rotateZ(Math.PI / 2);
-    const capGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.32, 8));
+    const rimGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.33, 14));
+    rimGeo.rotateZ(Math.PI / 2);
+    const capGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.09, 0.35, 10));
     capGeo.rotateZ(Math.PI / 2);
+    const spokeGeo = trackGeo(new THREE.BoxGeometry(0.34, 0.048, 0.055));
 
     for (let i = 0; i < 4; i++) {
       const steerPivot = new THREE.Group();
       const spinGroup = new THREE.Group();
       const tire = new THREE.Mesh(tireGeo, tireMat);
       tire.castShadow = true;
-      const hub = new THREE.Mesh(hubGeo, hubMat);
+      const rim = new THREE.Mesh(rimGeo, chromeMat);
       const cap = new THREE.Mesh(capGeo, darkTrimMat);
-      spinGroup.add(tire, hub, cap);
+      spinGroup.add(tire, rim, cap);
+
+      for (let s = 0; s < 5; s++) {
+        const spoke = new THREE.Mesh(spokeGeo, hubMat);
+        const angle = (s / 5) * Math.PI * 2;
+        spoke.position.set(0, Math.sin(angle) * 0.12, Math.cos(angle) * 0.12);
+        spoke.rotation.x = angle;
+        spinGroup.add(spoke);
+      }
+
       steerPivot.add(spinGroup);
       this.chassisGroup.add(steerPivot);
       this.wheels.push({ steerPivot, spinGroup });

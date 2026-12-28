@@ -1,7 +1,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { MEME_STOPS, type MemeStopSpec } from '../../data/memeStops';
-import { getSignTexture } from '../engine/ProceduralTextures';
+import { getHazardStripeTexture, getRampChevronTexture, getSignTexture } from '../engine/ProceduralTextures';
 import type { NpcManager } from '../npc/NpcManager';
 import type { PackageManager } from '../packages/PackageManager';
 import { CollisionGroup, packCollisionGroups, WORLD_STATIC_GROUPS } from '../physics/CollisionGroups';
@@ -192,20 +192,31 @@ export class ComedyEventManager {
   private spawnCourseObstacles(): void {
     const barrierMat = new THREE.MeshStandardMaterial({ color: '#94A3B8', roughness: 0.85 });
     const rampMat = new THREE.MeshStandardMaterial({ color: '#F59E0B', roughness: 0.5 });
-    const oilMat = new THREE.MeshStandardMaterial({
-      color: '#1E293B',
-      roughness: 0.12,
-      metalness: 0.35,
-      transparent: true,
-      opacity: 0.82,
+    const stripeMat = new THREE.MeshStandardMaterial({
+      map: getHazardStripeTexture(),
+      roughness: 0.65,
+    });
+    const rampTexMat = new THREE.MeshStandardMaterial({
+      map: getRampChevronTexture(),
+      roughness: 0.58,
     });
     const barrierGeo = new THREE.BoxGeometry(2.6, 0.78, 0.7);
+    const barrierTopGeo = new THREE.BoxGeometry(2.62, 0.22, 0.72);
     const rampGeo = new THREE.BoxGeometry(4.2, 0.4, 5.4);
     const oilGeo = new THREE.CircleGeometry(2.7, 16);
     oilGeo.rotateX(-Math.PI / 2);
-    this.disposables.push(barrierMat, rampMat, oilMat, barrierGeo, rampGeo, oilGeo);
+    this.disposables.push(
+      barrierMat,
+      rampMat,
+      stripeMat,
+      rampTexMat,
+      barrierGeo,
+      barrierTopGeo,
+      rampGeo,
+      oilGeo
+    );
 
-    // Jersey barriers
+    // Jersey barriers (concrete base + striped warning cap)
     const barriers: Array<[number, number, number]> = [
       [28, 12, 0.2],
       [62, -28, -0.4],
@@ -214,12 +225,16 @@ export class ComedyEventManager {
       [-86, 12, 1.5],
     ];
     for (const [x, z, rotY] of barriers) {
-      const mesh = new THREE.Mesh(barrierGeo, barrierMat);
-      mesh.position.set(x, 0.39, z);
-      mesh.rotation.y = rotY;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.scene.add(mesh);
+      const group = new THREE.Group();
+      group.position.set(x, 0.39, z);
+      group.rotation.y = rotY;
+      const base = new THREE.Mesh(barrierGeo, barrierMat);
+      base.castShadow = true;
+      base.receiveShadow = true;
+      const cap = new THREE.Mesh(barrierTopGeo, stripeMat);
+      cap.position.y = 0.29;
+      group.add(base, cap);
+      this.scene.add(group);
       const collider = this.physics.addStaticBox({
         x,
         y: 0.39,
@@ -231,7 +246,7 @@ export class ComedyEventManager {
         groups: WORLD_STATIC_GROUPS,
       });
       this.hazards.push({
-        mesh,
+        mesh: group,
         collider,
         position: new THREE.Vector3(x, 0, z),
         radius: 2.2,
@@ -240,14 +255,14 @@ export class ComedyEventManager {
       });
     }
 
-    // Launch ramps
+    // Launch ramps with chevron deck
     const ramps: Array<[number, number, number]> = [
       [14, 30, 0.4],
       [68, 8, -0.2],
       [-12, -88, 1.4],
     ];
     for (const [x, z, rotY] of ramps) {
-      const mesh = new THREE.Mesh(rampGeo, rampMat);
+      const mesh = new THREE.Mesh(rampGeo, rampTexMat);
       mesh.position.set(x, 0.28, z);
       mesh.rotation.set(-0.22, rotY, 0, 'YXZ');
       mesh.receiveShadow = true;
@@ -349,7 +364,21 @@ export class ComedyEventManager {
 
       if (spec.type === 'pothole_patch') {
         const patch = new THREE.Mesh(decalGeo, tarMat);
-        group.add(patch);
+        const rimGeo = new THREE.RingGeometry(2.4, 2.75, 20);
+        rimGeo.rotateX(-Math.PI / 2);
+        const rimMat = new THREE.MeshBasicMaterial({
+          color: '#FACC15',
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+        });
+        const rim = new THREE.Mesh(rimGeo, rimMat);
+        rim.position.y = 0.015;
+        const warnCone = new THREE.Mesh(this.coneGeo, this.coneMat);
+        warnCone.position.set(2.9, 0.37, 0);
+        warnCone.castShadow = true;
+        this.disposables.push(rimGeo, rimMat);
+        group.add(patch, rim, warnCone);
       } else {
         const cfg = signLabels[spec.type];
         const decalMat = new THREE.MeshStandardMaterial({

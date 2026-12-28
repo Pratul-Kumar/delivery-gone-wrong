@@ -69,28 +69,77 @@ export function getGrassTexture(repeatX = 28, repeatY = 28): THREE.CanvasTexture
 
 export function getAsphaltTexture(repeatX = 8, repeatY = 8): THREE.CanvasTexture {
   return getOrCreate(
-    `asphalt:${repeatX}:${repeatY}`,
-    128,
-    128,
+    `asphalt2:${repeatX}:${repeatY}`,
+    256,
+    256,
     (ctx, w, h) => {
-      ctx.fillStyle = '#565F69';
+      ctx.fillStyle = '#4A525D';
       ctx.fillRect(0, 0, w, h);
 
       const rand = deterministicRand(202);
-      for (let i = 0; i < 750; i++) {
+      for (let i = 0; i < 2200; i++) {
         const x = rand() * w;
         const y = rand() * h;
         const bright = rand() > 0.55;
-        ctx.fillStyle = bright ? 'rgba(255, 255, 255, 0.06)' : 'rgba(20, 24, 30, 0.12)';
+        ctx.fillStyle = bright ? 'rgba(255, 255, 255, 0.055)' : 'rgba(16, 20, 26, 0.14)';
         ctx.fillRect(x, y, 2, 2);
       }
-      // Subtle wheel-track wear bands
-      ctx.fillStyle = 'rgba(25, 30, 36, 0.08)';
-      ctx.fillRect(w * 0.18, 0, w * 0.16, h);
-      ctx.fillRect(w * 0.66, 0, w * 0.16, h);
+      // Realistic wheel-track wear & subtle skid marks
+      ctx.fillStyle = 'rgba(18, 22, 28, 0.16)';
+      ctx.fillRect(w * 0.16, 0, w * 0.15, h);
+      ctx.fillRect(w * 0.68, 0, w * 0.15, h);
+      ctx.fillStyle = 'rgba(20, 24, 30, 0.09)';
+      ctx.fillRect(w * 0.22, 0, 4, h);
+      ctx.fillRect(w * 0.74, 0, 4, h);
     },
     { repeatX, repeatY }
   );
+}
+
+export function getCargoBedRibTexture(): THREE.CanvasTexture {
+  return getOrCreate('cargo-bed-ribs', 128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#3B424C';
+    ctx.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 12) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.fillRect(x, 0, 4, h);
+      ctx.fillStyle = 'rgba(10, 14, 18, 0.25)';
+      ctx.fillRect(x + 4, 0, 4, h);
+    }
+  });
+}
+
+export function getHazardStripeTexture(): THREE.CanvasTexture {
+  return getOrCreate('hazard-stripe', 128, 64, (ctx, w, h) => {
+    ctx.fillStyle = '#F97316';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#F8FAFC';
+    for (let x = -64; x < w + 64; x += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + 16, 0);
+      ctx.lineTo(x + 48, h);
+      ctx.lineTo(x + 32, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+}
+
+export function getRampChevronTexture(): THREE.CanvasTexture {
+  return getOrCreate('ramp-chevron', 128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 10;
+    for (let y = 24; y < h + 20; y += 36) {
+      ctx.beginPath();
+      ctx.moveTo(16, y);
+      ctx.lineTo(w / 2, y - 18);
+      ctx.lineTo(w - 16, y);
+      ctx.stroke();
+    }
+  });
 }
 
 export function getSidewalkTexture(repeatX = 14, repeatY = 14): THREE.CanvasTexture {

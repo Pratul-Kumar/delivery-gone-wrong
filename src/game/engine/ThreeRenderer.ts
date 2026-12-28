@@ -187,7 +187,7 @@ export class ThreeRenderer {
   }
 
   private getFogDensity(preset: QualityPreset): number {
-    return preset === 'low' ? 0.0046 : preset === 'medium' ? 0.0036 : 0.0029;
+    return preset === 'low' ? 0.0028 : preset === 'medium' ? 0.0021 : 0.0016;
   }
 
   private isSoftwareWebGL(): boolean {
