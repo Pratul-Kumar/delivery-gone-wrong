@@ -686,8 +686,14 @@ export class GameEngine {
       }
 
       const targetSpot = this.missions.getCurrentTargetSpot();
+      const isFinishGate = this.missions.isReadyForFinishGate();
       this.markers.setTarget(
-        targetSpot ? { x: targetSpot.pos[0], y: targetSpot.pos[1], z: targetSpot.pos[2] } : null
+        targetSpot ? { x: targetSpot.pos[0], y: targetSpot.pos[1], z: targetSpot.pos[2] } : null,
+        isFinishGate ? '#22C55E' : '#F5B942'
+      );
+      this.markers.setRoute(
+        this.missions.getActiveMission() ? activeFocus : null,
+        this.missions.getRemainingRoutePoints()
       );
       const nextBonus = this.missions.getNextBonusGate();
       this.markers.setBonusTarget(
@@ -714,7 +720,7 @@ export class GameEngine {
             vanSpeed > 12 ? 0.72 : 0.48
           );
         }
-        this.renderer.setMotionBlur(clamp((vanSpeed - 6) / 18, 0, 1));
+        this.renderer.setMotionBlur(clamp((vanSpeed - 16) / 28, 0, 0.35));
       } else {
         this.renderer.setMotionBlur(0);
       }

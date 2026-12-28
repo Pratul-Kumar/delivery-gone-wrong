@@ -46,12 +46,11 @@ const AtmospherePostShader = {
       // 11. Velocity / Per-Object Motion Blur
       vec4 baseCol = texture2D(tDiffuse, clamp(hazeUv, 0.001, 0.999));
       if (uMotionBlur > 0.01) {
-        vec2 dir = (hazeUv - vec2(0.5, 0.48)) * uMotionBlur * 0.022;
+        vec2 dir = (hazeUv - vec2(0.5, 0.48)) * uMotionBlur * 0.006;
         vec4 accum = baseCol;
         accum += texture2D(tDiffuse, clamp(hazeUv - dir * 0.5, 0.001, 0.999));
         accum += texture2D(tDiffuse, clamp(hazeUv - dir, 0.001, 0.999));
-        accum += texture2D(tDiffuse, clamp(hazeUv - dir * 1.5, 0.001, 0.999));
-        baseCol = accum * 0.25;
+        baseCol = accum * 0.3333;
       }
 
       // 10. Volumetric God Rays (radial sun-shaft scattering)

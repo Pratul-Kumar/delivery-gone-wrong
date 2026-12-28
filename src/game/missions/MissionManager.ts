@@ -412,6 +412,23 @@ export class MissionManager {
     return null;
   }
 
+  getRemainingRoutePoints(): Array<[number, number, number]> {
+    if (!this.activeCourse) return [];
+    const pts: Array<[number, number, number]> = [];
+    if (this.detourPending && this.activeCourse.detourCheckpoint) {
+      pts.push(this.activeCourse.detourCheckpoint.position);
+    }
+    for (let i = this.checkpointIndex; i < this.activeCourse.checkpoints.length; i++) {
+      const cp = this.activeCourse.checkpoints[i];
+      if (cp) pts.push(cp.position);
+    }
+    const dest = this.getCurrentDestination();
+    if (dest) {
+      pts.push([dest.x, dest.y, dest.z]);
+    }
+    return pts;
+  }
+
   isPlayerInDeliveryZone(pos: { x: number; y: number; z: number }): boolean {
     const dest = this.getCurrentDestination();
     if (!dest) return false;

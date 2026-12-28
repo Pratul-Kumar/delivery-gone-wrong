@@ -276,8 +276,9 @@ export class VanVehicle {
       }
     }
 
+    const turnInput = -steerInput;
     const wobble = steeringWobble > 0 ? Math.sin(this.elapsedSec * 14) * steeringWobble : 0;
-    const targetSteer = (steerInput * 0.44 + wobble) * (0.7 + 0.3 * handlingFactor);
+    const targetSteer = (turnInput * 0.44 + wobble) * (0.7 + 0.3 * handlingFactor);
     this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, 12 * dt);
 
     const absSpeed = Math.abs(this.forwardSpeed);
@@ -294,9 +295,9 @@ export class VanVehicle {
     const steerSign = this.forwardSpeed >= -0.2 ? 1 : -1;
     const turnRate =
       (this.drifting ? 2.55 : 1.95) * handlingFactor * speedFactor * steerSign;
-    this.yaw += (steerInput + wobble * 1.4) * turnRate * dt;
+    this.yaw += (turnInput + wobble * 1.4) * turnRate * dt;
 
-    const targetLateral = this.drifting ? -steerInput * absSpeed * 0.24 : 0;
+    const targetLateral = this.drifting ? -turnInput * absSpeed * 0.24 : 0;
     const lateralGrip = (this.drifting ? 4.2 : 11.5) * gripFactor;
     this.lateralSpeed += (targetLateral - this.lateralSpeed) * Math.min(1, lateralGrip * dt);
 
