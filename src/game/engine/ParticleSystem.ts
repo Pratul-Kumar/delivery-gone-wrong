@@ -13,7 +13,7 @@ interface ParticleSlot {
   color: THREE.Color;
 }
 
-const MAX_PARTICLES = 40;
+const MAX_PARTICLES = 64;
 
 export class ParticleSystem {
   private readonly mesh: THREE.InstancedMesh;

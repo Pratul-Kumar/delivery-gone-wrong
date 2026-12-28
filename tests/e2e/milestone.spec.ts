@@ -34,7 +34,7 @@ test('Phase 4 First Playable Milestone: Accept Mission 1 -> Pickup -> Load -> Dr
     untilPrompt?: string
   ) => {
     const promptEl = page.getByTestId('interaction-prompt');
-    for (let step = 0; step < 55; step++) {
+    for (let step = 0; step < 90; step++) {
       if (
         untilPrompt &&
         (await promptEl.isVisible()) &&
@@ -73,38 +73,47 @@ test('Phase 4 First Playable Milestone: Accept Mission 1 -> Pickup -> Load -> Dr
     await page.keyboard.up('KeyD');
   };
 
-  // 2. Walk to pickup at HQ dock (-16, 18.5) & pick up package
-  await walkTo(-16, 18.5, 1.3, 'Pick Up');
+  // 2. Walk to pickup at HQ dock (-26, 30.5) & pick up package
+  await walkTo(-26, 30.5, 1.3, 'Pick Up');
   await expect(page.getByTestId('interaction-prompt')).toContainText('Pick Up', { timeout: 5000 });
   await page.keyboard.press('KeyE');
   await expect(page.getByTestId('carried-package-hud')).toBeVisible({ timeout: 4000 });
 
-  // 3. Walk to van rear (-10, 18.4) & load into cargo
-  await walkTo(-10, 18.4, 1.8, 'Load into Van Cargo');
+  // 3. Walk to van rear (-20, 30.4) & load into cargo
+  await walkTo(-20, 30.4, 1.8, 'Load into Van Cargo');
   await expect(page.getByTestId('interaction-prompt')).toContainText('Load into Van Cargo', { timeout: 5000 });
   await page.keyboard.press('KeyE');
   await page.waitForTimeout(200);
 
-  // 4. Walk to cab door (-12.2, 14.5) & enter van
-  await walkTo(-12.2, 14.5, 1.6, 'Drive Oops Van');
+  // 4. Walk to cab door (-22.2, 26.5) & enter van
+  await walkTo(-22.2, 26.5, 1.6, 'Drive Oops Van');
   await expect(page.getByTestId('interaction-prompt')).toContainText('Drive Oops Van', { timeout: 5000 });
   await page.keyboard.press('KeyE');
-  await page.waitForTimeout(250);
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(() => {
+          const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { mode: string } } }).__DGW_ENGINE__;
+          return eng.buildSnapshot().mode;
+        }),
+      { timeout: 3000 }
+    )
+    .toBe('driving');
 
-  // 5. Drive van across Main Ave toward House #12 (-24, -15)
-  for (let i = 0; i < 36; i++) {
+  // 5. Drive van across Main Ave toward House #12 (-40, -24)
+  for (let i = 0; i < 48; i++) {
     const snap = await page.evaluate(() => {
       const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { playerPos: { x: number; z: number }; mode: string } } }).__DGW_ENGINE__;
       return eng.buildSnapshot();
     });
     expect(snap.mode).toBe('driving');
-    if (snap.playerPos.z <= -9.5) break;
+    if (snap.playerPos.z <= -20.0) break;
 
     await page.keyboard.down('KeyW');
-    if (snap.playerPos.x > -21.5 && snap.playerPos.z < 10) {
+    if (snap.playerPos.x > -37.5 && snap.playerPos.z < 16) {
       await page.keyboard.down('KeyA');
       await page.keyboard.up('KeyD');
-    } else if (snap.playerPos.x < -25.5) {
+    } else if (snap.playerPos.x < -42.5) {
       await page.keyboard.down('KeyD');
       await page.keyboard.up('KeyA');
     } else {
@@ -134,11 +143,10 @@ test('Phase 4 First Playable Milestone: Accept Mission 1 -> Pickup -> Load -> Dr
   await page.keyboard.press('KeyE');
   await expect(page.getByTestId('carried-package-hud')).toBeVisible({ timeout: 4000 });
 
-  // 7. Sidestep around the van, then carry package to House #12 porch (-24, -15) & deliver
-  await page.keyboard.down('KeyA');
-  await page.waitForTimeout(650);
-  await page.keyboard.up('KeyA');
-  await walkTo(-24, -15, 2.0, 'Deliver Package');
+  // 7. Walk around the van, then carry package to House #12 porch (-40, -24) & deliver
+  await walkTo(rear.x - 4.0, rear.z, 1.4);
+  await walkTo(rear.x - 4.0, -24, 1.4);
+  await walkTo(-40, -24, 2.0, 'Deliver Package');
   await expect(page.getByTestId('interaction-prompt')).toContainText('Deliver Package', { timeout: 5000 });
   await page.keyboard.press('KeyE');
 

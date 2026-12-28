@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { PackageSpec } from '../../data/packages';
+import { getPackageDecalTexture } from '../engine/ProceduralTextures';
 
 export interface PackageMeshBundle {
   group: THREE.Group;
@@ -11,10 +12,12 @@ export function createPackageMesh(spec: PackageSpec): PackageMeshBundle {
   const group = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
-  const textures: THREE.Texture[] = [];
 
-  const decalTex = createPackageDecalTexture(spec.primaryColor, spec.accentColor, spec.decalText);
-  textures.push(decalTex);
+  const decalTex = getPackageDecalTexture(
+    spec.primaryColor,
+    spec.accentColor,
+    spec.decalText
+  );
 
   const bodyMat = new THREE.MeshStandardMaterial({
     map: decalTex,
@@ -48,36 +51,6 @@ export function createPackageMesh(spec: PackageSpec): PackageMeshBundle {
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
-      textures.forEach((t) => t.dispose());
     },
   };
-}
-
-function createPackageDecalTexture(
-  bg: string,
-  accent: string,
-  label: string
-): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 8;
-    ctx.strokeRect(6, 6, 116, 116);
-
-    ctx.fillStyle = '#222B36';
-    ctx.fillRect(16, 44, 96, 40);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 20px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, 64, 65);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
 }

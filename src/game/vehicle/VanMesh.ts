@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  getSignTexture,
+  getTireTreadTexture,
+  getVanPanelTexture,
+} from '../engine/ProceduralTextures';
 
 export interface WheelVisual {
   steerPivot: THREE.Group;
@@ -27,22 +32,38 @@ export class VanMesh {
       return m;
     };
 
-    const yellowMat = trackMat(new THREE.MeshStandardMaterial({ color: '#F5B942', roughness: 0.5 }));
-    const blueMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4E9ED8', roughness: 0.55 }));
-    const darkTrimMat = trackMat(new THREE.MeshStandardMaterial({ color: '#222B36', roughness: 0.75 }));
+    const panelTex = getVanPanelTexture('#F5B942', '#4E9ED8');
+    const yellowMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: panelTex, roughness: 0.45 })
+    );
+    const blueMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4E9ED8', roughness: 0.5 }));
+    const darkTrimMat = trackMat(new THREE.MeshStandardMaterial({ color: '#222B36', roughness: 0.72 }));
+    const chromeMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#D7E0E8', roughness: 0.3, metalness: 0.45 })
+    );
     const glassMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#9BD5F7', roughness: 0.2, metalness: 0.15 })
+      new THREE.MeshStandardMaterial({ color: '#9BD5F7', roughness: 0.18, metalness: 0.2 })
     );
     const floorMat = trackMat(new THREE.MeshStandardMaterial({ color: '#58626E', roughness: 0.85 }));
-    const tireMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1E2329', roughness: 0.9 }));
-    const hubMat = trackMat(new THREE.MeshStandardMaterial({ color: '#F5B942', roughness: 0.45 }));
+    const tireMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: getTireTreadTexture(), roughness: 0.88 })
+    );
+    const hubMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#F5B942', roughness: 0.38, metalness: 0.25 })
+    );
+    const signMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: getSignTexture('OOPS EXPRESS', '#2E5E8C', '#F5B942'),
+        roughness: 0.45,
+      })
+    );
 
     this.brakeLightMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: '#D63B2F',
         emissive: '#F16B59',
         emissiveIntensity: 0.25,
-        roughness: 0.4,
+        roughness: 0.35,
       })
     );
     this.headlightMat = trackMat(
@@ -50,7 +71,7 @@ export class VanMesh {
         color: '#FFF9D6',
         emissive: '#FFE885',
         emissiveIntensity: 0.7,
-        roughness: 0.3,
+        roughness: 0.22,
       })
     );
 
@@ -60,6 +81,15 @@ export class VanMesh {
     frame.castShadow = true;
     this.chassisGroup.add(frame);
 
+    // Wheel Arch Fenders
+    for (const side of [-0.95, 0.95]) {
+      for (const wz of [-1.35, 1.35]) {
+        const arch = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.24, 0.92)), darkTrimMat);
+        arch.position.set(side, 0.52, wz);
+        this.chassisGroup.add(arch);
+      }
+    }
+
     // Front Cab (+Z is forward)
     const cabLower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.98, 0.8, 1.55)), yellowMat);
     cabLower.position.set(0, 0.72, 1.48);
@@ -67,11 +97,15 @@ export class VanMesh {
     cabLower.receiveShadow = true;
     this.chassisGroup.add(cabLower);
 
-    // Front Nose / Hood
+    // Front Nose / Hood + Grille
     const hood = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 0.56, 0.68)), blueMat);
     hood.position.set(0, 0.6, 2.02);
     hood.castShadow = true;
     this.chassisGroup.add(hood);
+
+    const grille = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.86, 0.28, 0.08)), chromeMat);
+    grille.position.set(0, 0.58, 2.35);
+    this.chassisGroup.add(grille);
 
     // Cab Upper & Windshield
     const cabUpper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.88, 0.78, 1.15)), yellowMat);
@@ -95,19 +129,23 @@ export class VanMesh {
       this.chassisGroup.add(mirror);
     }
 
-    // Cab Roof Sign ("OOPS")
-    const roofBeacon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 0.24, 0.36)), blueMat);
-    roofBeacon.position.set(0, 1.99, 1.3);
+    // Cab Roof Sign ("OOPS EXPRESS")
+    const roofBeacon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.26, 0.28, 0.36)), signMat);
+    roofBeacon.position.set(0, 2.01, 1.3);
     roofBeacon.castShadow = true;
     this.chassisGroup.add(roofBeacon);
 
-    // Headlights & Front Bumper
-    const frontBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.06, 0.22, 0.2)), darkTrimMat);
+    // Headlight Lenses & Front Bumper
+    const frontBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.08, 0.22, 0.22)), darkTrimMat);
     frontBumper.position.set(0, 0.3, 2.34);
     this.chassisGroup.add(frontBumper);
 
-    for (const side of [-0.66, 0.66]) {
-      const headLight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.3, 0.2, 0.08)), this.headlightMat);
+    for (const side of [-0.68, 0.68]) {
+      const housing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.36, 0.24, 0.08)), darkTrimMat);
+      housing.position.set(side, 0.64, 2.33);
+      this.chassisGroup.add(housing);
+
+      const headLight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.17, 0.09)), this.headlightMat);
       headLight.position.set(side, 0.64, 2.35);
       this.chassisGroup.add(headLight);
     }
@@ -137,15 +175,19 @@ export class VanMesh {
     bulkhead.castShadow = true;
     this.chassisGroup.add(bulkhead);
 
-    // Rear Tailgate Lip + Rear Bumper + Tail Lights
+    // Rear Tailgate Lip + Rear Bumper + Tail Lights + Plate
     const tailgate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.86, 0.28, 0.12)), blueMat);
     tailgate.position.set(0, 0.56, -2.18);
     tailgate.castShadow = true;
     this.chassisGroup.add(tailgate);
 
-    const rearBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.04, 0.22, 0.18)), darkTrimMat);
+    const rearBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.06, 0.22, 0.2)), darkTrimMat);
     rearBumper.position.set(0, 0.28, -2.28);
     this.chassisGroup.add(rearBumper);
+
+    const plate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.18, 0.05)), chromeMat);
+    plate.position.set(0, 0.54, -2.24);
+    this.chassisGroup.add(plate);
 
     for (const side of [-0.74, 0.74]) {
       const tailLight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.18, 0.08)), this.brakeLightMat);
@@ -153,16 +195,18 @@ export class VanMesh {
       this.chassisGroup.add(tailLight);
     }
 
-    // Top cross-bars for stylized van silhouette without blocking camera visibility into cargo
+    // Top cross-bar
     const archBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.96, 0.12, 0.16)), blueMat);
     archBar.position.set(0, 1.62, -2.15);
     this.chassisGroup.add(archBar);
 
-    // 4 Wheel Visuals (created at root level, positioned in world/local each step)
-    const tireGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.38, 0.28, 14));
+    // 4 Wheel Visuals with treaded tires & hubs
+    const tireGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.38, 0.28, 16));
     tireGeo.rotateZ(Math.PI / 2);
-    const hubGeo = trackGeo(new THREE.CylinderGeometry(0.2, 0.2, 0.3, 10));
+    const hubGeo = trackGeo(new THREE.CylinderGeometry(0.21, 0.21, 0.3, 10));
     hubGeo.rotateZ(Math.PI / 2);
+    const capGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.32, 8));
+    capGeo.rotateZ(Math.PI / 2);
 
     for (let i = 0; i < 4; i++) {
       const steerPivot = new THREE.Group();
@@ -170,7 +214,8 @@ export class VanMesh {
       const tire = new THREE.Mesh(tireGeo, tireMat);
       tire.castShadow = true;
       const hub = new THREE.Mesh(hubGeo, hubMat);
-      spinGroup.add(tire, hub);
+      const cap = new THREE.Mesh(capGeo, darkTrimMat);
+      spinGroup.add(tire, hub, cap);
       steerPivot.add(spinGroup);
       this.chassisGroup.add(steerPivot);
       this.wheels.push({ steerPivot, spinGroup });

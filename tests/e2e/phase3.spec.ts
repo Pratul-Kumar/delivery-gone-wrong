@@ -48,7 +48,16 @@ test('Phase 3: Pick up package, carry, load into van cargo, unload, and throw', 
 
   // Load into cargo
   await page.keyboard.press('KeyE');
-  await page.waitForTimeout(250);
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(() => {
+          const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { cargoCount: number } } }).__DGW_ENGINE__;
+          return eng.buildSnapshot().cargoCount;
+        }),
+      { timeout: 3000 }
+    )
+    .toBe(1);
 
   const afterLoad = await page.evaluate(() => {
     const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { cargoCount: number; carriedPackage: unknown } } }).__DGW_ENGINE__;
@@ -72,7 +81,16 @@ test('Phase 3: Pick up package, carry, load into van cargo, unload, and throw', 
   await page.keyboard.down('KeyG');
   await page.waitForTimeout(550);
   await page.keyboard.up('KeyG');
-  await page.waitForTimeout(300);
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(() => {
+          const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { carriedPackage: unknown } } }).__DGW_ENGINE__;
+          return eng.buildSnapshot().carriedPackage;
+        }),
+      { timeout: 3000 }
+    )
+    .toBeNull();
 
   const afterThrow = await page.evaluate(() => {
     const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { carriedPackage: unknown; perf: { fps: number; drawCalls: number } } } }).__DGW_ENGINE__;

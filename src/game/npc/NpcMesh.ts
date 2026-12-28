@@ -42,6 +42,14 @@ export class NpcMesh {
     headBox.position.y = 0.2;
     this.head.add(headBox);
 
+    const eyeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1B1F23', roughness: 0.4 }));
+    const eyeGeo = trackGeo(new THREE.BoxGeometry(0.05, 0.06, 0.04));
+    for (const ex of [-0.09, 0.09]) {
+      const eye = new THREE.Mesh(eyeGeo, eyeMat);
+      eye.position.set(ex, 0.22, 0.19);
+      this.head.add(eye);
+    }
+
     if (colors.hat) {
       const hatMat = trackMat(new THREE.MeshStandardMaterial({ color: colors.hat, roughness: 0.7 }));
       const hat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.44, 0.14, 0.44)), hatMat);

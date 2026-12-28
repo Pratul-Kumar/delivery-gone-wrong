@@ -44,16 +44,30 @@ export class PlayerMesh {
     const bootMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1F242B', roughness: 0.85 }));
     const eyeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1B1F23', roughness: 0.4 }));
 
-    // Torso & High-vis vest
+    // Torso & High-vis vest + belt
     const torso = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.66, 0.34)), uniformBlue);
     torso.position.y = 1.08;
     torso.castShadow = true;
     this.bodyPivot.add(torso);
 
     const vest = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.59, 0.46, 0.37)), accentYellow);
-    vest.position.y = 1.06;
+    vest.position.y = 1.08;
     vest.castShadow = true;
     this.bodyPivot.add(vest);
+
+    const stripeMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 0.35 })
+    );
+    const reflectStripe = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.61, 0.07, 0.39)),
+      stripeMat
+    );
+    reflectStripe.position.y = 1.02;
+    this.bodyPivot.add(reflectStripe);
+
+    const belt = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.58, 0.09, 0.36)), bootMat);
+    belt.position.y = 0.78;
+    this.bodyPivot.add(belt);
 
     // Small courier satchel on back
     const satchel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.4, 0.42, 0.16)), pantsDark);
@@ -78,6 +92,10 @@ export class PlayerMesh {
     capDome.position.set(0, 0.44, 0);
     capDome.castShadow = true;
     this.headPivot.add(capDome);
+
+    const capPatch = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.08, 0.04)), uniformBlue);
+    capPatch.position.set(0, 0.45, -0.23);
+    this.headPivot.add(capPatch);
 
     const capVisor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.06, 0.22)), uniformBlue);
     capVisor.position.set(0, 0.39, -0.26);

@@ -1,0 +1,267 @@
+import * as THREE from 'three';
+
+const textureCache = new Map<string, THREE.CanvasTexture>();
+
+function getOrCreate(
+  key: string,
+  width: number,
+  height: number,
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  opts?: { repeatX?: number; repeatY?: number; srgb?: boolean }
+): THREE.CanvasTexture {
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    draw(ctx, width, height);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = opts?.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  if (opts?.repeatX || opts?.repeatY) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(opts.repeatX ?? 1, opts.repeatY ?? 1);
+  }
+  tex.needsUpdate = true;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+function deterministicRand(seed: number): () => number {
+  let s = seed % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+export function getGrassTexture(repeatX = 28, repeatY = 28): THREE.CanvasTexture {
+  return getOrCreate(
+    `grass:${repeatX}:${repeatY}`,
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#9BC27D';
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle mowed stripe
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
+      ctx.fillRect(0, 0, w / 2, h);
+
+      const rand = deterministicRand(101);
+      for (let i = 0; i < 420; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        const shade = rand() > 0.5 ? 'rgba(62, 102, 46, 0.14)' : 'rgba(218, 240, 178, 0.14)';
+        ctx.fillStyle = shade;
+        ctx.fillRect(x, y, 2, 3);
+      }
+    },
+    { repeatX, repeatY }
+  );
+}
+
+export function getAsphaltTexture(repeatX = 8, repeatY = 8): THREE.CanvasTexture {
+  return getOrCreate(
+    `asphalt:${repeatX}:${repeatY}`,
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#565F69';
+      ctx.fillRect(0, 0, w, h);
+
+      const rand = deterministicRand(202);
+      for (let i = 0; i < 750; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        const bright = rand() > 0.55;
+        ctx.fillStyle = bright ? 'rgba(255, 255, 255, 0.06)' : 'rgba(20, 24, 30, 0.12)';
+        ctx.fillRect(x, y, 2, 2);
+      }
+      // Subtle wheel-track wear bands
+      ctx.fillStyle = 'rgba(25, 30, 36, 0.08)';
+      ctx.fillRect(w * 0.18, 0, w * 0.16, h);
+      ctx.fillRect(w * 0.66, 0, w * 0.16, h);
+    },
+    { repeatX, repeatY }
+  );
+}
+
+export function getSidewalkTexture(repeatX = 14, repeatY = 14): THREE.CanvasTexture {
+  return getOrCreate(
+    `sidewalk:${repeatX}:${repeatY}`,
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#CBD3DC';
+      ctx.fillRect(0, 0, w, h);
+
+      const rand = deterministicRand(303);
+      for (let i = 0; i < 240; i++) {
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(60,70,85,0.07)';
+        ctx.fillRect(rand() * w, rand() * h, 2, 2);
+      }
+
+      ctx.strokeStyle = 'rgba(90, 102, 118, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, w - 2, h - 2);
+      ctx.beginPath();
+      ctx.moveTo(w / 2, 0);
+      ctx.lineTo(w / 2, h);
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+    },
+    { repeatX, repeatY }
+  );
+}
+
+export function getBuildingWallTexture(
+  wallColor: string,
+  style: 'flat' | 'gable'
+): THREE.CanvasTexture {
+  return getOrCreate(
+    `wall:${wallColor}:${style}`,
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = wallColor;
+      ctx.fillRect(0, 0, w, h);
+
+      if (style === 'gable') {
+        // Horizontal clapboard / siding lines
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+        for (let y = 8; y < h; y += 10) {
+          ctx.fillRect(0, y, w, 2);
+        }
+      } else {
+        // Subtle architectural panel seams
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.07)';
+        ctx.lineWidth = 2;
+        for (let x = 32; x < w; x += 32) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+        ctx.fillRect(0, 0, w, 12);
+      }
+    }
+  );
+}
+
+export function getSignTexture(text: string, bg: string, fg: string): THREE.CanvasTexture {
+  return getOrCreate(`sign:${text}:${bg}:${fg}`, 256, 64, (ctx, w, h) => {
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Outer metallic border
+    ctx.strokeStyle = fg;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+
+    // Subtle highlight strip
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(8, 8, w - 16, 10);
+
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, w / 2 + 1.5, h / 2 + 3.5);
+
+    ctx.fillStyle = fg;
+    ctx.fillText(text, w / 2, h / 2 + 2);
+  });
+}
+
+export function getVanPanelTexture(primaryColor: string, stripeColor: string): THREE.CanvasTexture {
+  return getOrCreate(`van:${primaryColor}:${stripeColor}`, 128, 128, (ctx, w, h) => {
+    ctx.fillStyle = primaryColor;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle panel seam & highlight
+    ctx.strokeStyle = 'rgba(25, 34, 45, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillRect(4, 4, w - 8, 8);
+
+    ctx.fillStyle = stripeColor;
+    ctx.fillRect(0, h * 0.62, w, h * 0.14);
+  });
+}
+
+export function getTireTreadTexture(): THREE.CanvasTexture {
+  return getOrCreate(
+    'tire-tread',
+    64,
+    64,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#1D2228';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#101418';
+      for (let y = 0; y < h; y += 8) {
+        ctx.fillRect(4, y, w * 0.38, 4);
+        ctx.fillRect(w * 0.56, y + 4, w * 0.38, 4);
+      }
+    },
+    { repeatX: 2, repeatY: 2 }
+  );
+}
+
+export function getPackageDecalTexture(
+  bg: string,
+  accent: string,
+  label: string
+): THREE.CanvasTexture {
+  return getOrCreate(`pkg:${bg}:${accent}:${label}`, 128, 128, (ctx, w, h) => {
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle corrugated lines
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+    for (let y = 4; y < h; y += 6) {
+      ctx.fillRect(0, y, w, 1.5);
+    }
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+
+    ctx.fillStyle = '#222B36';
+    ctx.fillRect(14, 42, w - 28, 44);
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(14, 42, w - 28, 44);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 19px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, w / 2, h / 2 + 1);
+  });
+}
+
+export function getFoliageTexture(baseHex = '#53944F'): THREE.CanvasTexture {
+  return getOrCreate(`foliage:${baseHex}`, 64, 64, (ctx, w, h) => {
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, w, h);
+    const rand = deterministicRand(404);
+    for (let i = 0; i < 120; i++) {
+      ctx.fillStyle =
+        rand() > 0.45 ? 'rgba(180, 232, 130, 0.18)' : 'rgba(28, 66, 32, 0.2)';
+      ctx.beginPath();
+      ctx.arc(rand() * w, rand() * h, 2 + rand() * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}

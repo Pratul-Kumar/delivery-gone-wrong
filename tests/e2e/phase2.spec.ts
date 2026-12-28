@@ -48,7 +48,16 @@ test('Phase 2: Enter van, drive with Rapier vehicle physics, and exit safely', a
   } else {
     await page.keyboard.press('KeyE');
   }
-  await page.waitForTimeout(250);
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(() => {
+          const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { mode: string } } }).__DGW_ENGINE__;
+          return eng.buildSnapshot().mode;
+        }),
+      { timeout: 3000 }
+    )
+    .toBe('driving');
 
   const drivingStart = await page.evaluate(() => {
     const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { mode: string; playerPos: { x: number; y: number; z: number } } } }).__DGW_ENGINE__;
@@ -65,7 +74,17 @@ test('Phase 2: Enter van, drive with Rapier vehicle physics, and exit safely', a
     await gasBtn.dispatchEvent('pointerup');
   } else {
     await page.keyboard.down('KeyW');
-    await page.waitForTimeout(900);
+    await expect
+      .poll(
+        async () =>
+          page.evaluate((start) => {
+            const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { playerPos: { x: number; z: number } } } }).__DGW_ENGINE__;
+            const p = eng.buildSnapshot().playerPos;
+            return Math.hypot(p.x - start.x, p.z - start.z);
+          }, drivingStart.playerPos),
+        { timeout: 4000 }
+      )
+      .toBeGreaterThan(2.2);
     await page.keyboard.down('KeyA');
     await page.waitForTimeout(250);
     await page.keyboard.up('KeyA');
@@ -92,7 +111,16 @@ test('Phase 2: Enter van, drive with Rapier vehicle physics, and exit safely', a
   } else {
     await page.keyboard.press('KeyE');
   }
-  await page.waitForTimeout(250);
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(() => {
+          const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { mode: string } } }).__DGW_ENGINE__;
+          return eng.buildSnapshot().mode;
+        }),
+      { timeout: 3000 }
+    )
+    .toBe('walking');
 
   const afterExit = await page.evaluate(() => {
     const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { mode: string } } }).__DGW_ENGINE__;

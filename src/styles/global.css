@@ -107,6 +107,8 @@ body,
   font-weight: 700;
   cursor: pointer;
   pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: transform 0.1s ease, filter 0.15s ease;
 }
 
@@ -394,4 +396,83 @@ body,
   padding: 8px 16px;
   border-radius: 12px;
   margin-bottom: 8px;
+}
+
+@media (max-width: 640px) {
+  .hud-card {
+    padding: 7px 10px;
+    border-radius: 10px;
+  }
+
+  .hud-title {
+    font-size: 10px;
+  }
+
+  .hud-value {
+    font-size: 14px;
+  }
+
+  .hud-sub {
+    font-size: 11px;
+  }
+
+  .joystick-zone {
+    left: max(14px, env(safe-area-inset-left, 14px));
+    bottom: max(18px, env(safe-area-inset-bottom, 18px));
+    width: 110px;
+    height: 110px;
+  }
+
+  .joystick-knob {
+    width: 42px;
+    height: 42px;
+  }
+
+  .touch-buttons {
+    right: max(14px, env(safe-area-inset-right, 14px));
+    bottom: max(18px, env(safe-area-inset-bottom, 18px));
+    grid-template-columns: repeat(2, 58px);
+    gap: 8px;
+  }
+
+  .touch-btn {
+    width: 58px;
+    height: 58px;
+    font-size: 10px;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .steer-pad {
+    left: max(14px, env(safe-area-inset-left, 14px));
+    bottom: max(22px, env(safe-area-inset-bottom, 22px));
+    gap: 10px;
+  }
+}
+
+@media (max-height: 480px) {
+  .hud-card {
+    padding: 6px 10px;
+  }
+
+  .joystick-zone {
+    width: 98px;
+    height: 98px;
+    bottom: max(12px, env(safe-area-inset-bottom, 12px));
+  }
+
+  .touch-buttons {
+    grid-template-columns: repeat(2, 54px);
+    gap: 7px;
+    bottom: max(12px, env(safe-area-inset-bottom, 12px));
+  }
+
+  .touch-btn {
+    width: 54px;
+    height: 54px;
+    font-size: 10px;
+  }
+
+  .steer-pad {
+    bottom: max(14px, env(safe-area-inset-bottom, 14px));
+  }
 }

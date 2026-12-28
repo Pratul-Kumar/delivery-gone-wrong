@@ -1,5 +1,5 @@
-const CACHE_NAME = 'dgw-cache-v2';
-const CORE_ASSETS = ['/manifest.webmanifest', '/icon.svg'];
+const CACHE_NAME = 'dgw-cache-v3';
+const CORE_ASSETS = ['./manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

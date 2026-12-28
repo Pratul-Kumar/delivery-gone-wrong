@@ -56,8 +56,8 @@ export class NpcManager {
         shirt: '#E07A5F',
         pants: '#3D405B',
         pts: [
-          { x: -35, z: -6 },
-          { x: 10, z: -6 },
+          { x: -65, z: -10 },
+          { x: 18, z: -10 },
         ],
       },
       {
@@ -66,8 +66,8 @@ export class NpcManager {
         pants: '#2B2D42',
         hat: '#F5B942',
         pts: [
-          { x: 12, z: 6 },
-          { x: 52, z: 6 },
+          { x: 20, z: 10 },
+          { x: 102, z: 10 },
         ],
       },
       {
@@ -75,8 +75,8 @@ export class NpcManager {
         shirt: '#F2CC8F',
         pants: '#3D405B',
         pts: [
-          { x: -54, z: 16 },
-          { x: -42, z: 34 },
+          { x: -102, z: 26 },
+          { x: -80, z: 68 },
         ],
       },
       {
@@ -84,8 +84,8 @@ export class NpcManager {
         shirt: '#4E9ED8',
         pants: '#222B36',
         pts: [
-          { x: -6, z: -38 },
-          { x: -6, z: -10 },
+          { x: -10, z: -74 },
+          { x: -10, z: -18 },
         ],
       },
       {
@@ -93,8 +93,8 @@ export class NpcManager {
         shirt: '#C06C84',
         pants: '#355C7D',
         pts: [
-          { x: 6, z: 12 },
-          { x: 6, z: 42 },
+          { x: 10, z: 20 },
+          { x: 10, z: 80 },
         ],
       },
     ];
@@ -114,15 +114,15 @@ export class NpcManager {
         wpIndex: 1,
         state: 'walk',
         reactTimer: 0,
-        speed: 2.1,
+        speed: 2.2,
       });
     }
 
     // Shopkeepers outside Bakery, Tech Shop, Cafe
     const keepers = [
-      { id: 'shop-1', x: 15, z: 11.2, shirt: '#FFFFFF', hat: '#F16B59' },
-      { id: 'shop-2', x: 32, z: 11.2, shirt: '#4E9ED8', hat: '#222B36' },
-      { id: 'shop-3', x: 49, z: 11.2, shirt: '#50C878', hat: '#6D4C3D' },
+      { id: 'shop-1', x: 25, z: 22, shirt: '#FFFFFF', hat: '#F16B59' },
+      { id: 'shop-2', x: 59, z: 22, shirt: '#4E9ED8', hat: '#222B36' },
+      { id: 'shop-3', x: 93, z: 22, shirt: '#50C878', hat: '#6D4C3D' },
     ];
     for (const k of keepers) {
       const mesh = new NpcMesh({ shirt: k.shirt, pants: '#2B3A4A', hat: k.hat });
@@ -162,10 +162,10 @@ export class NpcManager {
 
   private spawnTrafficCars(): void {
     const loop = [
-      { x: -65, z: -56 },
-      { x: 65, z: -56 },
-      { x: 65, z: 51 },
-      { x: -65, z: 51 },
+      { x: -124, z: -108 },
+      { x: 124, z: -108 },
+      { x: 124, z: 100 },
+      { x: -124, z: 100 },
     ];
     const carColors = ['#F16B59', '#4E9ED8'];
     carColors.forEach((col, idx) => {
@@ -193,7 +193,7 @@ export class NpcManager {
         wpIndex: (idx * 2 + 1) % loop.length,
         pos: new THREE.Vector3(startWp.x, 0.06, startWp.z),
         yaw: 0,
-        speed: 7.5,
+        speed: 8.5,
       });
     });
   }
@@ -330,7 +330,7 @@ export class NpcManager {
       }
     }
 
-    // Update perimeter traffic cars
+    // Update perimeter traffic cars with distance visibility culling
     for (const car of this.trafficCars) {
       const target = car.waypoints[car.wpIndex]!;
       const dx = target.x - car.pos.x;
@@ -340,12 +340,15 @@ export class NpcManager {
         car.wpIndex = (car.wpIndex + 1) % car.waypoints.length;
       } else {
         const distToPlayer = car.pos.distanceTo(focusPos);
-        const curSpeed = distToPlayer < 8 ? 0.5 : car.speed;
+        const curSpeed = distToPlayer < 10 ? 0.5 : car.speed;
         car.pos.x += (dx / d) * curSpeed * dt;
         car.pos.z += (dz / d) * curSpeed * dt;
-        car.yaw = Math.atan2(dx, dz);
-        car.mesh.position.copy(car.pos);
-        car.mesh.rotation.y = car.yaw;
+        car.mesh.visible = distToPlayer <= 165;
+        if (car.mesh.visible) {
+          car.yaw = Math.atan2(dx, dz);
+          car.mesh.position.copy(car.pos);
+          car.mesh.rotation.y = car.yaw;
+        }
       }
     }
   }

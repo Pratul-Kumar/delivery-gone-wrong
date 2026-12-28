@@ -11,26 +11,26 @@ export class WorldMarkers {
   private elapsed = 0;
 
   constructor(scene: THREE.Scene) {
-    this.ringGeo = new THREE.RingGeometry(1.5, 2.0, 24);
+    this.ringGeo = new THREE.RingGeometry(1.8, 2.45, 24);
     this.ringGeo.rotateX(-Math.PI / 2);
     this.ringMat = new THREE.MeshBasicMaterial({
       color: '#F5B942',
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
     });
     this.ringMesh = new THREE.Mesh(this.ringGeo, this.ringMat);
 
-    this.beamGeo = new THREE.CylinderGeometry(0.28, 0.55, 16, 10, 1, true);
+    this.beamGeo = new THREE.CylinderGeometry(0.32, 0.72, 24, 10, 1, true);
     this.beamMat = new THREE.MeshBasicMaterial({
       color: '#F5B942',
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.25,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     this.beamMesh = new THREE.Mesh(this.beamGeo, this.beamMat);
-    this.beamMesh.position.y = 8;
+    this.beamMesh.position.y = 12;
 
     this.group.add(this.ringMesh, this.beamMesh);
     this.group.visible = false;
