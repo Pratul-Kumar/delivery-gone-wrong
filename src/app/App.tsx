@@ -122,18 +122,18 @@ export const App: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <div className="hud-value">No Active Contract</div>
+                  <div className="hud-value">Ready to Race</div>
                   <div className="hud-sub">
-                    {hud.mode === 'driving' ? 'Driving Van' : 'On Foot'} · {hud.speedKmh} km/h
+                    {hud.mode === 'driving' ? 'Van Ready' : 'On Foot'} · {hud.speedKmh} km/h
                   </div>
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    style={{ marginTop: 8 }}
+                    style={{ marginTop: 6 }}
                     data-testid="quick-accept-m1"
                     onClick={() => engine?.acceptMission('m1')}
                   >
-                    Accept Next Job
+                    START RACE
                   </button>
                 </>
               )}
@@ -144,19 +144,6 @@ export const App: React.FC = () => {
                   {hud.throwCharge01 > 0 && (
                     <span> · Throw {Math.round(hud.throwCharge01 * 100)}%</span>
                   )}
-                </div>
-              )}
-              {!hud.tutorialSeen && !hud.mission && (
-                <div className="hud-sub" style={{ marginTop: 6, color: 'var(--color-yellow)' }}>
-                  Tip: Accept a job, load the box in your van, and deliver to earn upgrade cash!{' '}
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    style={{ padding: '2px 6px', fontSize: 10 }}
-                    onClick={() => engine?.dismissTutorial()}
-                  >
-                    Dismiss
-                  </button>
                 </div>
               )}
               {hud.perfVisible && (
@@ -220,7 +207,7 @@ export const App: React.FC = () => {
             {!hud.showTouchControls && (
               <div className="controls-bar">
                 {hud.mode === 'driving'
-                  ? 'W/S: Gas/Rev · A/D: Steer · Space: Handbrake · H: Horn · R: Flip · E: Exit Van'
+                  ? 'W/S: Gas/Rev · A/D: Steer · Shift: Boost · Space: Drift · H: Horn · R: Reset · E: Exit Van'
                   : 'WASD: Move · Shift: Sprint · Space: Jump · E: Interact/Deliver · G: Drop/Throw'}
               </div>
             )}
@@ -233,6 +220,7 @@ export const App: React.FC = () => {
           input={engine.input}
           mode={hud.mode}
           vanOverturned={hud.vanOverturned}
+          tiltSteerEnabled={Boolean(hud.tiltSteerEnabled)}
         />
       )}
 
@@ -261,15 +249,24 @@ export const App: React.FC = () => {
         <SettingsModal
           quality={hud.quality}
           showTouchControls={hud.showTouchControls}
+          touchMode={hud.touchMode ?? 'auto'}
+          tiltSteerEnabled={Boolean(hud.tiltSteerEnabled)}
           audio={hud.audio}
-          onQuality={(q) => engine?.setQuality(q)}
+          onQualityChange={(q) => engine?.setQuality(q)}
           onToggleTouch={() => engine?.setShowTouchControls(!hud.showTouchControls)}
+          onSetTouchMode={(m) => engine?.setTouchMode(m)}
+          onToggleTiltSteer={() => engine?.setTiltSteerEnabled(!hud.tiltSteerEnabled)}
           onAudioChange={(next) => engine?.updateAudioSettings(next)}
           onClose={() => setModal('none')}
         />
       )}
 
-      {modal === 'howto' && <HowToPlayModal onClose={() => setModal('none')} />}
+      {modal === 'howto' && (
+        <HowToPlayModal
+          showTouchControls={Boolean(hud?.showTouchControls)}
+          onClose={() => setModal('none')}
+        />
+      )}
 
       {hud && hud.screen === 'results' && hud.lastResult && modal === 'none' && (
         <ResultScreen
@@ -285,7 +282,7 @@ export const App: React.FC = () => {
             <div>
               <h1 className="game-logo">DELIVERY GONE WRONG</h1>
               <p className="game-tagline">
-                &ldquo;Deliver it. Don&apos;t destroy it. Probably.&rdquo;
+                Oopsville Time-Attack Courier Racing
               </p>
             </div>
 
@@ -296,7 +293,7 @@ export const App: React.FC = () => {
                 data-testid="continue-button"
                 onClick={() => engine?.continueGame()}
               >
-                Continue Career (${hud.money} · {hud.unlockedMissionIds.length}/8 Missions)
+                Continue Career (${hud.money} · {hud.unlockedMissionIds.length}/8 Races)
               </button>
             )}
 
@@ -306,7 +303,7 @@ export const App: React.FC = () => {
               data-testid="play-button"
               onClick={() => engine?.startNewGame()}
             >
-              New Game
+              Race Now
             </button>
 
             <div className="hud-actions">

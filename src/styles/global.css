@@ -252,21 +252,179 @@ body,
 
 .touch-buttons {
   position: absolute;
-  right: 18px;
-  bottom: 24px;
+  right: max(16px, env(safe-area-inset-right, 16px));
+  bottom: max(20px, env(safe-area-inset-bottom, 20px));
   display: grid;
   grid-template-columns: repeat(2, 64px);
   gap: 10px;
   pointer-events: auto;
+  touch-action: none;
 }
 
-.steer-pad {
+.racing-left-cluster {
   position: absolute;
-  left: 18px;
-  bottom: 32px;
+  left: max(14px, env(safe-area-inset-left, 14px));
+  bottom: max(18px, env(safe-area-inset-bottom, 18px));
   display: flex;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
   pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+.steer-rocker {
+  display: flex;
+  align-items: stretch;
+  width: 172px;
+  height: 68px;
+  border-radius: 16px;
+  background: rgba(20, 26, 36, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.steer-half {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 13px;
+  color: #e2e8f0;
+  letter-spacing: 0.4px;
+  transition: background 60ms ease, color 60ms ease;
+}
+
+.steer-half.active {
+  background: var(--color-yellow);
+  color: #1a202c;
+}
+
+.steer-divider {
+  width: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.racing-right-cluster {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right, 14px));
+  bottom: max(18px, env(safe-area-inset-bottom, 18px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+.pedal-row {
+  display: flex;
+  gap: 10px;
+}
+
+.pedal-btn {
+  width: 76px;
+  height: 76px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  background: rgba(20, 26, 36, 0.78);
+  color: #f8fafc;
+  font-weight: 900;
+  font-size: 14px;
+  letter-spacing: 0.5px;
+  touch-action: none;
+  user-select: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.pedal-btn.gas {
+  width: 88px;
+  border-color: rgba(245, 185, 66, 0.65);
+  background: rgba(245, 185, 66, 0.24);
+}
+
+.pedal-btn.gas.active {
+  background: var(--color-yellow);
+  color: #1a202c;
+  transform: scale(0.96);
+}
+
+.pedal-btn.rev.active {
+  background: #ef4444;
+  color: #ffffff;
+  transform: scale(0.96);
+}
+
+.touch-pill-btn {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  background: rgba(20, 26, 36, 0.78);
+  color: #f8fafc;
+  font-weight: 800;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  touch-action: none;
+  user-select: none;
+}
+
+.touch-pill-btn.drift-btn.active {
+  background: #a855f7;
+  border-color: #e9d5ff;
+  color: #ffffff;
+}
+
+.touch-pill-btn.boost-btn {
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #bae6fd;
+}
+
+.touch-pill-btn.boost-btn.active {
+  background: #0ea5e9;
+  border-color: #e0f2fe;
+  color: #ffffff;
+}
+
+.racing-utility-cluster {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right, 14px));
+  bottom: max(148px, calc(env(safe-area-inset-bottom, 18px) + 130px));
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+.utility-btn {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(20, 26, 36, 0.72);
+  color: #e2e8f0;
+  font-weight: 700;
+  font-size: 11px;
+  touch-action: none;
+  user-select: none;
+}
+
+.utility-btn.active {
+  background: var(--color-yellow);
+  color: #1a202c;
+}
+
+.utility-btn.warn {
+  background: rgba(239, 68, 68, 0.85);
+  border-color: #fecaca;
+  color: #ffffff;
 }
 
 .prompt-pill {
@@ -401,12 +559,18 @@ body,
 @media (max-width: 640px) {
   .hud-top {
     gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .hud-bottom {
+    padding-bottom: max(152px, calc(env(safe-area-inset-bottom, 16px) + 136px));
   }
 
   .hud-actions {
     flex-wrap: nowrap;
     gap: 4px;
     flex-shrink: 0;
+    margin-left: auto;
   }
 
   .hud-actions .btn-sm {
@@ -417,7 +581,7 @@ body,
   }
 
   .hud-card {
-    padding: 6px 9px;
+    padding: 6px 10px;
     border-radius: 10px;
     min-width: 0;
   }
@@ -460,10 +624,23 @@ body,
     -webkit-tap-highlight-color: transparent;
   }
 
-  .steer-pad {
-    left: max(14px, env(safe-area-inset-left, 14px));
-    bottom: max(22px, env(safe-area-inset-bottom, 22px));
-    gap: 10px;
+  .steer-rocker {
+    width: 152px;
+    height: 60px;
+  }
+
+  .pedal-btn {
+    width: 66px;
+    height: 66px;
+    font-size: 13px;
+  }
+
+  .pedal-btn.gas {
+    width: 76px;
+  }
+
+  .racing-utility-cluster {
+    bottom: max(136px, calc(env(safe-area-inset-bottom, 16px) + 120px));
   }
 }
 

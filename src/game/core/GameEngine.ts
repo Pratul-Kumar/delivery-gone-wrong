@@ -62,6 +62,8 @@ export class GameEngine {
   private mode: ControlMode = 'walking';
   private perfVisible = false;
   private showTouchControls: boolean;
+  private touchMode: 'auto' | 'on' | 'off' = 'auto';
+  private tiltSteerEnabled = false;
   private hasSavedGame = false;
   private profile: SaveProfile;
   private vanStats: VanStats;
@@ -337,6 +339,12 @@ export class GameEngine {
       this.missions.setActivePackageId(pkg.id);
       this.mode = 'driving';
       this.player.setActive(false);
+      this.cameraCtrl.snapTo(
+        this.renderer.camera,
+        this.van.getInterpolatedPosition(this.vanPosScratch),
+        this.van.getHeadingYaw(),
+        'driving'
+      );
       this.npcs.setMissionCustomer(started.destination.id, started.mission.customerPersonality);
     }
     this.setScreen('playing');
@@ -363,8 +371,31 @@ export class GameEngine {
   }
 
   setShowTouchControls(show: boolean): void {
+    this.touchMode = show ? 'on' : 'off';
     this.showTouchControls = show;
     void this.persistProfile();
+    this.publishHud();
+  }
+
+  setTouchMode(mode: 'auto' | 'on' | 'off'): void {
+    this.touchMode = mode;
+    if (mode === 'on') {
+      this.showTouchControls = true;
+    } else if (mode === 'off') {
+      this.showTouchControls = false;
+    } else {
+      this.showTouchControls =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)').matches ||
+          navigator.maxTouchPoints > 0 ||
+          'ontouchstart' in window);
+    }
+    void this.persistProfile();
+    this.publishHud();
+  }
+
+  setTiltSteerEnabled(enabled: boolean): void {
+    this.tiltSteerEnabled = enabled;
     this.publishHud();
   }
 
@@ -376,9 +407,12 @@ export class GameEngine {
   }
 
   private getInteractionPrompt(): string | null {
+    const touch = this.showTouchControls;
     if (this.mode === 'driving') {
       return this.van.isOverturned()
-        ? 'Press R to Recover Van · E to Exit'
+        ? touch
+          ? 'Tap RESET to Flip Van'
+          : 'Press R to Recover Van · E to Exit'
         : null;
     }
 
@@ -389,30 +423,36 @@ export class GameEngine {
     const distToVan = pPos.distanceTo(this.van.getPosition(this.vanPosScratch));
 
     if (carried && this.missions.isPlayerInDeliveryZone(pPos)) {
-      return 'Press E to Deliver Package!';
+      return touch ? 'Tap USE to Deliver Package!' : 'Press E to Deliver Package!';
     }
 
     if (carried) {
       if (distToCargo <= 3.2 || distToVan <= 3.5) {
-        return 'Press E to Load into Van Cargo · G to Drop / Hold G to Throw';
+        return touch
+          ? 'Tap USE to Load into Van · DROP to Drop'
+          : 'Press E to Load into Van Cargo · G to Drop / Hold G to Throw';
       }
-      return 'Press G to Drop · Hold G to Throw';
+      return touch ? 'Tap DROP to Drop / Hold to Throw' : 'Press G to Drop · Hold G to Throw';
     }
 
     const loadedPkg = this.packages.findLoadedPackageInCargo(this.cargoBay);
     const cabPos = this.cargoBay.getCabDoorWorldPos(this.vanPosScratch);
     const distToCab = pPos.distanceTo(cabPos);
     if (loadedPkg && distToCargo <= 3.4 && distToCargo < distToCab) {
-      return `Press E to Unload ${loadedPkg.spec.name}`;
+      return touch
+        ? `Tap USE to Unload ${loadedPkg.spec.name}`
+        : `Press E to Unload ${loadedPkg.spec.name}`;
     }
 
     const nearPkg = this.packages.findNearestPickupable(pPos, 2.5);
     if (nearPkg) {
-      return `Press E to Pick Up ${nearPkg.spec.name}`;
+      return touch
+        ? `Tap USE to Pick Up ${nearPkg.spec.name}`
+        : `Press E to Pick Up ${nearPkg.spec.name}`;
     }
 
     if (distToVan <= 4.0) {
-      return 'Press E to Drive Oops Van';
+      return touch ? 'Tap USE to Drive Oops Van' : 'Press E to Drive Oops Van';
     }
     return null;
   }
@@ -518,6 +558,12 @@ export class GameEngine {
       } else {
         if (inputState.recoverPressed) {
           this.van.recoverUpright();
+          this.cameraCtrl.snapTo(
+            this.renderer.camera,
+            this.van.getInterpolatedPosition(this.vanPosScratch),
+            this.van.getHeadingYaw(),
+            'driving'
+          );
         }
         if (inputState.hornHeld && !this.wasHornHeld) {
           this.sound.playHorn();
@@ -815,6 +861,8 @@ export class GameEngine {
       quality: this.renderer.getQuality(),
       perfVisible: this.perfVisible,
       showTouchControls: this.showTouchControls,
+      touchMode: this.touchMode,
+      tiltSteerEnabled: this.tiltSteerEnabled,
       perf: this.perf.getMetrics(),
     };
   }

@@ -19,8 +19,11 @@ export class InputManager {
   // Touch inputs populated by MobileControls
   private touchMoveX = 0;
   private touchMoveY = 0;
+  private tiltSteerX = 0;
   private touchSprint = false;
+  private touchBoost = false;
   private touchHandbrake = false;
+  private touchDrift = false;
   private touchHorn = false;
   private touchDropHeld = false;
 
@@ -55,6 +58,18 @@ export class InputManager {
     this.touchMoveY = clamp(y, -1, 1);
   }
 
+  setTouchSteer(x: number): void {
+    this.touchMoveX = clamp(x, -1, 1);
+  }
+
+  setTouchThrottle(y: number): void {
+    this.touchMoveY = clamp(y, -1, 1);
+  }
+
+  setTiltSteer(x: number): void {
+    this.tiltSteerX = clamp(x, -1, 1);
+  }
+
   addTouchLook(dx: number, dy: number): void {
     this.lookDeltaX += dx;
     this.lookDeltaY += dy;
@@ -62,6 +77,10 @@ export class InputManager {
 
   setTouchSprint(active: boolean): void {
     this.touchSprint = active;
+  }
+
+  setTouchBoost(active: boolean): void {
+    this.touchBoost = active;
   }
 
   triggerJump(): void {
@@ -78,6 +97,10 @@ export class InputManager {
 
   setTouchHandbrake(active: boolean): void {
     this.touchHandbrake = active;
+  }
+
+  setTouchDrift(active: boolean): void {
+    this.touchDrift = active;
   }
 
   setTouchHorn(active: boolean): void {
@@ -99,7 +122,7 @@ export class InputManager {
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) kbY += 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) kbY -= 1;
 
-    const moveX = clamp(kbX + this.touchMoveX, -1, 1);
+    const moveX = clamp(kbX + this.touchMoveX + this.tiltSteerX, -1, 1);
     const moveY = clamp(kbY + this.touchMoveY, -1, 1);
 
     const state: InputState = {
@@ -107,12 +130,16 @@ export class InputManager {
       moveY,
       lookDeltaX: this.lookDeltaX,
       lookDeltaY: this.lookDeltaY,
-      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint,
+      sprint:
+        this.keys.has('ShiftLeft') ||
+        this.keys.has('ShiftRight') ||
+        this.touchSprint ||
+        this.touchBoost,
       jumpPressed: this.jumpEdge,
       interactPressed: this.interactEdge,
       dropPressed: this.dropEdge,
       dropHeld: this.keys.has('KeyG') || this.touchDropHeld,
-      handbrake: this.keys.has('Space') || this.touchHandbrake,
+      handbrake: this.keys.has('Space') || this.touchHandbrake || this.touchDrift,
       hornHeld: this.keys.has('KeyH') || this.touchHorn,
       recoverPressed: this.recoverEdge,
     };

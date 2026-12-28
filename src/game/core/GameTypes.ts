@@ -68,6 +68,8 @@ export interface HudSnapshot {
   quality: QualityPreset;
   perfVisible: boolean;
   showTouchControls: boolean;
+  touchMode?: 'auto' | 'on' | 'off';
+  tiltSteerEnabled?: boolean;
   perf: PerfMetrics;
 }
 
