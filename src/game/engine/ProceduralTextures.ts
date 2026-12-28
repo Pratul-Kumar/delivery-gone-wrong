@@ -265,3 +265,46 @@ export function getFoliageTexture(baseHex = '#53944F'): THREE.CanvasTexture {
     }
   });
 }
+
+export function getAsphaltBumpMap(repeatX = 18, repeatY = 2): THREE.CanvasTexture {
+  return getOrCreate(
+    `asphalt-bump:${repeatX}:${repeatY}`,
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, w, h);
+      const rand = deterministicRand(505);
+      for (let i = 0; i < 900; i++) {
+        const v = Math.floor(95 + rand() * 75);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(rand() * w, rand() * h, 2, 2);
+      }
+    },
+    { repeatX, repeatY, srgb: false }
+  );
+}
+
+export function getAsphaltRoughnessMap(repeatX = 18, repeatY = 2): THREE.CanvasTexture {
+  return getOrCreate(
+    `asphalt-rough:${repeatX}:${repeatY}`,
+    128,
+    128,
+    (ctx, w, h) => {
+      // Wet-sheen puddles / tire wear variation for rain + PBR feel
+      ctx.fillStyle = '#D8D8D8';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#9E9E9E';
+      ctx.fillRect(w * 0.16, 0, w * 0.18, h);
+      ctx.fillRect(w * 0.66, 0, w * 0.18, h);
+      const rand = deterministicRand(606);
+      for (let i = 0; i < 180; i++) {
+        ctx.fillStyle = 'rgba(110, 110, 110, 0.25)';
+        ctx.beginPath();
+        ctx.arc(rand() * w, rand() * h, 3 + rand() * 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    { repeatX, repeatY, srgb: false }
+  );
+}

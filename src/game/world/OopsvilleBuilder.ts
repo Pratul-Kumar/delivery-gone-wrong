@@ -5,7 +5,10 @@ import {
   TOWN_BOUNDS,
   type BuildingSpec,
 } from '../../data/townLayout';
+import { LAKE_CENTER, LAKE_RADIUS, sampleTerrainHeight } from '../../utils/noise';
 import {
+  getAsphaltBumpMap,
+  getAsphaltRoughnessMap,
   getAsphaltTexture,
   getBuildingWallTexture,
   getFoliageTexture,
@@ -39,8 +42,8 @@ export function buildOopsville(
     return m;
   };
 
-  // 1. Extended Ground Plane (blends past outer loop into horizon fog) + Physics Floor
-  const grassTex = getGrassTexture(40, 40);
+  // 1. Town Ground Plane (with carved Oopsville Lake basin) + Physics Floor
+  const grassTex = getGrassTexture(32, 32);
   const grassMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: grassTex,
@@ -48,8 +51,18 @@ export function buildOopsville(
       roughness: 0.94,
     })
   );
-  const groundGeo = trackGeo(new THREE.PlaneGeometry(540, 540));
+  const groundGeo = trackGeo(new THREE.PlaneGeometry(400, 390, 28, 28));
   groundGeo.rotateX(-Math.PI / 2);
+  const gPos = groundGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < gPos.count; i++) {
+    const gx = gPos.getX(i);
+    const gz = gPos.getZ(i) - 4;
+    const distLake = Math.hypot(gx - LAKE_CENTER.x, gz - LAKE_CENTER.z);
+    if (distLake < LAKE_RADIUS + 14) {
+      gPos.setY(i, Math.min(0, sampleTerrainHeight(gx, gz)));
+    }
+  }
+  groundGeo.computeVertexNormals();
   const groundMesh = new THREE.Mesh(groundGeo, grassMat);
   groundMesh.position.set(0, 0, -4);
   groundMesh.receiveShadow = true;
@@ -68,10 +81,13 @@ export function buildOopsville(
     physics.addStaticBox({ x: w.x, y: 5, z: w.z, hx: w.hx, hy: 6, hz: w.hz });
   }
 
-  // 2. Textured Roads & Sidewalk Curbs
+  // 2. Textured PBR Roads & Sidewalk Curbs
   const roadMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: getAsphaltTexture(18, 2),
+      bumpMap: getAsphaltBumpMap(18, 2),
+      bumpScale: 0.03,
+      roughnessMap: getAsphaltRoughnessMap(18, 2),
       color: '#B8C0C8',
       roughness: 0.88,
     })
@@ -149,6 +165,9 @@ export function buildOopsville(
       hz: pad.d / 2,
     });
   }
+
+  // 2b. Curved Spline Road (Lakeside Scenic Loop)
+  buildSplineRoad(root, trackGeo, roadMat, stripeMatrices);
 
   if (stripeMatrices.length > 0) {
     const stripeGeo = trackGeo(new THREE.BoxGeometry(3.4, 0.02, 0.32));
@@ -998,4 +1017,67 @@ function buildInstancedTownProps(
       hz: car.rotY === Math.PI / 2 ? 0.95 : 1.85,
     });
   }
+}
+
+function buildSplineRoad(
+  root: THREE.Group,
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
+  roadMat: THREE.Material,
+  stripeMatrices: THREE.Matrix4[]
+): void {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(124, 0.04, 100),
+    new THREE.Vector3(142, 0.04, 102),
+    new THREE.Vector3(140, 0.04, 128),
+    new THREE.Vector3(114, 0.04, 152),
+    new THREE.Vector3(88, 0.04, 132),
+    new THREE.Vector3(86, 0.04, 100),
+  ]);
+
+  const segments = 48;
+  const halfWidth = 5.5;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const right = new THREE.Vector3();
+  const dummy = new THREE.Object3D();
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const pt = curve.getPointAt(t);
+    const tangent = curve.getTangentAt(t).normalize();
+    right.crossVectors(tangent, up).normalize();
+
+    const lx = pt.x - right.x * halfWidth;
+    const lz = pt.z - right.z * halfWidth;
+    const rx = pt.x + right.x * halfWidth;
+    const rz = pt.z + right.z * halfWidth;
+
+    positions.push(lx, 0.045, lz, rx, 0.045, rz);
+    uvs.push(0, t * 8, 1, t * 8);
+
+    if (i < segments) {
+      const base = i * 2;
+      indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+    }
+
+    if (i > 1 && i < segments - 1 && i % 3 === 0) {
+      dummy.position.set(pt.x, 0.068, pt.z);
+      dummy.rotation.set(0, Math.atan2(tangent.z, tangent.x), 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      stripeMatrices.push(dummy.matrix.clone());
+    }
+  }
+
+  const geo = trackGeo(new THREE.BufferGeometry());
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  const splineMesh = new THREE.Mesh(geo, roadMat);
+  splineMesh.receiveShadow = true;
+  root.add(splineMesh);
 }

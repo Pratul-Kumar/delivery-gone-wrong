@@ -27,7 +27,10 @@ import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { PlayerController } from '../player/PlayerController';
 import { InputManager } from '../ui/InputManager';
 import { VanVehicle, type VanStats } from '../vehicle/VanVehicle';
+import { ChunkStreamer } from '../world/ChunkStreamer';
+import { LakeWater } from '../world/LakeWater';
 import { buildOopsville, type WorldBuildResult } from '../world/OopsvilleBuilder';
+import { WeatherAndGrass } from '../world/WeatherAndGrass';
 import { WorldMarkers } from '../world/WorldMarkers';
 import type { ControlMode, GameScreen, HudSnapshot, QualityPreset } from './GameTypes';
 
@@ -50,6 +53,9 @@ export class GameEngine {
   readonly particles: ParticleSystem;
   readonly perf: PerformanceMonitor;
   private readonly worldBuild: WorldBuildResult;
+  private readonly chunkStreamer: ChunkStreamer;
+  private readonly lakeWater: LakeWater;
+  private readonly weatherGrass: WeatherAndGrass;
   private readonly saveRepo = new SaveRepository();
 
   private screen: GameScreen = 'menu';
@@ -96,6 +102,11 @@ export class GameEngine {
     this.sound.applySettings(initialProfile.settings.audio);
 
     this.worldBuild = buildOopsville(this.renderer.scene, this.physics);
+    const q = initialProfile.settings.quality;
+    this.chunkStreamer = new ChunkStreamer(this.renderer.scene, 1);
+    this.lakeWater = new LakeWater(this.renderer.scene, q === 'high');
+    this.weatherGrass = new WeatherAndGrass(this.renderer.scene, q);
+    this.chunkStreamer.update(PLAYER_SPAWN.x, PLAYER_SPAWN.z);
     this.player = new PlayerController(this.physics, this.renderer.scene, PLAYER_SPAWN);
     this.van = new VanVehicle(
       this.physics,
@@ -321,6 +332,9 @@ export class GameEngine {
 
   setQuality(quality: QualityPreset): void {
     this.renderer.applyQuality(quality);
+    this.chunkStreamer.setRadius(1);
+    this.lakeWater.setPlanarEnabled(quality === 'high');
+    this.weatherGrass.applyQuality(quality);
     void this.persistProfile();
     this.publishHud();
   }
@@ -586,7 +600,15 @@ export class GameEngine {
       rawDt
     );
 
-    this.renderer.updateShadowFocus(focusPos.x, focusPos.z);
+    this.chunkStreamer.update(focusPos.x, focusPos.z);
+    this.weatherGrass.update(rawDt, focusPos.x, focusPos.z);
+    this.lakeWater.update(
+      rawDt,
+      this.renderer.renderer,
+      this.renderer.scene,
+      this.renderer.camera
+    );
+    this.renderer.updateShadowFocus(focusPos.x, focusPos.z, rawDt);
     this.renderer.render();
     this.perf.recordFrame(rawDt, physicsMs, this.renderer.renderer);
 
@@ -686,6 +708,9 @@ export class GameEngine {
     this.van.dispose(this.renderer.scene);
     this.player.dispose(this.renderer.scene);
     this.worldBuild.dispose();
+    this.chunkStreamer.dispose();
+    this.lakeWater.dispose(this.renderer.scene);
+    this.weatherGrass.dispose(this.renderer.scene);
     this.physics.dispose();
     this.renderer.dispose();
   }

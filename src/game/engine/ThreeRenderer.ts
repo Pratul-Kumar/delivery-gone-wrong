@@ -1,9 +1,15 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { QualityPreset } from '../core/GameTypes';
+import {
+  AtmosphereSystem,
+  EVENING_FOG_COLOR,
+  SUN_DIRECTION,
+} from '../world/AtmosphereSystem';
 import { QUALITY_PRESETS } from './QualityPresets';
-
-const HORIZON_COLOR = '#BEE5F7';
-const ZENITH_COLOR = '#4E9ED8';
 
 export class ThreeRenderer {
   readonly renderer: THREE.WebGLRenderer;
@@ -11,9 +17,10 @@ export class ThreeRenderer {
   readonly camera: THREE.PerspectiveCamera;
   readonly sunLight: THREE.DirectionalLight;
   readonly hemiLight: THREE.HemisphereLight;
-  private readonly skyGeo: THREE.SphereGeometry;
-  private readonly skyMat: THREE.ShaderMaterial;
-  private readonly skyDome: THREE.Mesh;
+  readonly atmosphere: AtmosphereSystem;
+
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
   private quality: QualityPreset;
 
   constructor(container: HTMLElement, initialQuality: QualityPreset) {
@@ -28,7 +35,7 @@ export class ThreeRenderer {
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = cfg.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.display = 'block';
@@ -37,53 +44,26 @@ export class ThreeRenderer {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(HORIZON_COLOR);
-    this.scene.fog = new THREE.Fog(HORIZON_COLOR, cfg.fogNear, cfg.fogFar);
+    this.scene.background = new THREE.Color(EVENING_FOG_COLOR);
+    // Volumetric-style evening haze fog
+    this.scene.fog = new THREE.FogExp2(EVENING_FOG_COLOR, this.getFogDensity(initialQuality));
 
     const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.2, 520);
+    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.2, 540);
 
-    // Lightweight procedural sky dome matched to horizon fog (gradient in vertex shader)
-    this.skyGeo = new THREE.SphereGeometry(440, 14, 10);
-    this.skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        topColor: { value: new THREE.Color(ZENITH_COLOR) },
-        bottomColor: { value: new THREE.Color(HORIZON_COLOR) },
-      },
-      vertexShader: `
-        varying float vMix;
-        void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          float h = clamp(normalize(position).y, 0.0, 1.0);
-          vMix = pow(h, 0.58);
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 topColor;
-        uniform vec3 bottomColor;
-        varying float vMix;
-        void main() {
-          gl_FragColor = vec4(mix(bottomColor, topColor, vMix), 1.0);
-        }
-      `,
-    });
-    this.skyDome = new THREE.Mesh(this.skyGeo, this.skyMat);
-    this.skyDome.frustumCulled = false;
-    this.scene.add(this.skyDome);
+    // Sunset Atmospheric Scattering Sky + Volumetric Clouds
+    this.atmosphere = new AtmosphereSystem(this.scene);
 
-    this.hemiLight = new THREE.HemisphereLight('#E4F5FF', '#6E8C56', 1.0);
+    // Twilight bounce + warm golden sunset directional sun
+    this.hemiLight = new THREE.HemisphereLight('#9CC3E8', '#52684B', 0.92);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#FFF5E0', 1.85);
-    this.sunLight.position.set(55, 88, 46);
+    this.sunLight = new THREE.DirectionalLight('#FFD29D', 2.0);
+    this.sunLight.position.copy(SUN_DIRECTION).multiplyScalar(95);
     this.sunLight.castShadow = cfg.shadowsEnabled;
     this.sunLight.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
     this.sunLight.shadow.camera.near = 5;
-    this.sunLight.shadow.camera.far = 230;
+    this.sunLight.shadow.camera.far = 240;
     const d = cfg.shadowFrustum;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
@@ -94,6 +74,42 @@ export class ThreeRenderer {
     this.sunLight.shadow.radius = cfg.shadowRadius;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+
+    if (initialQuality === 'high') {
+      this.setupPostProcessing(container.clientWidth, container.clientHeight);
+    }
+  }
+
+  private getFogDensity(preset: QualityPreset): number {
+    return preset === 'low' ? 0.0046 : preset === 'medium' ? 0.0036 : 0.0029;
+  }
+
+  private isSoftwareWebGL(): boolean {
+    const gl = this.renderer.getContext();
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!dbg) return false;
+    const rendererStr = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '');
+    return /swiftshader|llvmpipe|software/i.test(rendererStr);
+  }
+
+  private setupPostProcessing(width: number, height: number): void {
+    if (this.isSoftwareWebGL()) return;
+    const w = Math.max(1, width);
+    const h = Math.max(1, height);
+    const composer = new EffectComposer(this.renderer);
+    composer.addPass(new RenderPass(this.scene, this.camera));
+
+    const bloom = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))),
+      0.28,
+      0.45,
+      0.86
+    );
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+
+    this.composer = composer;
+    this.bloomPass = bloom;
   }
 
   applyQuality(preset: QualityPreset): void {
@@ -114,9 +130,17 @@ export class ThreeRenderer {
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.camera.updateProjectionMatrix();
     this.sunLight.shadow.radius = cfg.shadowRadius;
-    if (this.scene.fog instanceof THREE.Fog) {
-      this.scene.fog.near = cfg.fogNear;
-      this.scene.fog.far = cfg.fogFar;
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = this.getFogDensity(preset);
+    }
+
+    if (preset === 'high' && !this.composer) {
+      const el = this.renderer.domElement;
+      this.setupPostProcessing(el.clientWidth || 1280, el.clientHeight || 720);
+    } else if (preset !== 'high' && this.composer) {
+      this.composer.dispose();
+      this.composer = null;
+      this.bloomPass = null;
     }
   }
 
@@ -124,10 +148,14 @@ export class ThreeRenderer {
     return this.quality;
   }
 
-  updateShadowFocus(x: number, z: number): void {
-    this.skyDome.position.set(x, 0, z);
+  updateShadowFocus(x: number, z: number, dt = 0.016): void {
+    this.atmosphere.update(dt, x, z);
     if (!this.sunLight.castShadow) return;
-    this.sunLight.position.set(x + 54, 86, z + 44);
+    this.sunLight.position.set(
+      x + SUN_DIRECTION.x * 95,
+      SUN_DIRECTION.y * 95,
+      z + SUN_DIRECTION.z * 95
+    );
     this.sunLight.target.position.set(x, 0, z);
     this.sunLight.target.updateMatrixWorld();
   }
@@ -138,15 +166,23 @@ export class ThreeRenderer {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+    if (this.composer) {
+      this.composer.setSize(w, h);
+      this.bloomPass?.setSize(w, h);
+    }
   }
 
   render(): void {
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer && this.quality === 'high') {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   dispose(): void {
-    this.skyGeo.dispose();
-    this.skyMat.dispose();
+    this.composer?.dispose();
+    this.atmosphere.dispose(this.scene);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
