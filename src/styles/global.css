@@ -399,9 +399,27 @@ body,
 }
 
 @media (max-width: 640px) {
+  .hud-top {
+    gap: 6px;
+  }
+
+  .hud-actions {
+    flex-wrap: nowrap;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .hud-actions .btn-sm {
+    padding: 5px 7px;
+    font-size: 11px;
+    border-radius: 7px;
+    white-space: nowrap;
+  }
+
   .hud-card {
-    padding: 7px 10px;
+    padding: 6px 9px;
     border-radius: 10px;
+    min-width: 0;
   }
 
   .hud-title {

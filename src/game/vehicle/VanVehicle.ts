@@ -26,7 +26,7 @@ export const DEFAULT_VAN_STATS: VanStats = {
   maxSpeedMs: 24,
   brakeForce: 2.4,
   sideFriction: 4.0,
-  suspensionStiffness: 38,
+  suspensionStiffness: 46,
   steerSpeedFactor: 1.0,
 };
 
@@ -38,13 +38,13 @@ interface WheelConnection {
 }
 
 const WHEEL_RADIUS = 0.38;
-const SUSPENSION_REST = 0.36;
+const SUSPENSION_REST = 0.32;
 
 const WHEEL_LAYOUT: WheelConnection[] = [
-  { x: 0.92, y: 0.22, z: 1.45, steerable: true }, // Front-Left
-  { x: -0.92, y: 0.22, z: 1.45, steerable: true }, // Front-Right
-  { x: 0.92, y: 0.22, z: -1.35, steerable: false }, // Rear-Left
-  { x: -0.92, y: 0.22, z: -1.35, steerable: false }, // Rear-Right
+  { x: 0.92, y: 0.3, z: 1.45, steerable: true }, // Front-Left
+  { x: -0.92, y: 0.3, z: 1.45, steerable: true }, // Front-Right
+  { x: 0.92, y: 0.3, z: -1.35, steerable: false }, // Rear-Left
+  { x: -0.92, y: 0.3, z: -1.35, steerable: false }, // Rear-Right
 ];
 
 export class VanVehicle {
@@ -86,7 +86,7 @@ export class VanVehicle {
 
     this.chassis = physics.world.createRigidBody(bodyDesc);
 
-    // Compound colliders leaving cargo interior open for packages in Phase 3
+    // Compound colliders leaving cargo interior open for packages (balanced front/rear COM)
     const addPart = (
       tx: number,
       ty: number,
@@ -105,17 +105,17 @@ export class VanVehicle {
       physics.world.createCollider(col, this.chassis);
     };
 
-    // Lower chassis & cargo floor (low center of mass keeps driving fun and planted)
-    addPart(0, 0.28, 0.0, 0.96, 0.19, 2.22, 1.4);
-    // Front cab mass
-    addPart(0, 0.92, 1.45, 0.95, 0.55, 0.78, 0.85);
+    // Lower chassis & cargo floor (balanced slightly rear-ward to offset cab)
+    addPart(0, 0.28, -0.08, 0.96, 0.19, 2.22, 1.35);
+    // Front cab mass (lighter density so front suspension stays level with rear)
+    addPart(0, 0.88, 1.4, 0.95, 0.52, 0.74, 0.42);
     // Cargo left & right walls
-    addPart(0.94, 1.02, -0.78, 0.07, 0.56, 1.44, 0.3);
-    addPart(-0.94, 1.02, -0.78, 0.07, 0.56, 1.44, 0.3);
+    addPart(0.94, 1.02, -0.78, 0.07, 0.56, 1.44, 0.48);
+    addPart(-0.94, 1.02, -0.78, 0.07, 0.56, 1.44, 0.48);
     // Cargo front bulkhead
-    addPart(0, 1.04, 0.62, 0.9, 0.58, 0.07, 0.3);
-    // Rear tailgate lip
-    addPart(0, 0.56, -2.18, 0.9, 0.14, 0.07, 0.2);
+    addPart(0, 1.04, 0.62, 0.9, 0.58, 0.07, 0.25);
+    // Rear tailgate & counter-balance axle mass
+    addPart(0, 0.52, -1.75, 0.9, 0.16, 0.45, 0.62);
 
     this.controller = physics.world.createVehicleController(this.chassis);
     this.controller.indexUpAxis = 1;
@@ -130,10 +130,10 @@ export class VanVehicle {
         SUSPENSION_REST,
         WHEEL_RADIUS
       );
-      this.controller.setWheelMaxSuspensionTravel(i, 0.26);
-      this.controller.setWheelMaxSuspensionForce(i, 45);
-      this.controller.setWheelSuspensionCompression(i, 4.4);
-      this.controller.setWheelSuspensionRelaxation(i, 5.2);
+      this.controller.setWheelMaxSuspensionTravel(i, 0.22);
+      this.controller.setWheelMaxSuspensionForce(i, 65);
+      this.controller.setWheelSuspensionCompression(i, 4.6);
+      this.controller.setWheelSuspensionRelaxation(i, 5.4);
       this.controller.setWheelFrictionSlip(i, 2.6);
     }
 
@@ -144,7 +144,11 @@ export class VanVehicle {
   applyStats(stats: VanStats): void {
     this.stats = { ...stats };
     for (let i = 0; i < 4; i++) {
-      this.controller.setWheelSuspensionStiffness(i, stats.suspensionStiffness);
+      const isFront = WHEEL_LAYOUT[i]!.steerable;
+      this.controller.setWheelSuspensionStiffness(
+        i,
+        isFront ? stats.suspensionStiffness * 1.08 : stats.suspensionStiffness
+      );
       this.controller.setWheelSideFrictionStiffness(i, stats.sideFriction);
     }
   }

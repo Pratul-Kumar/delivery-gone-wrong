@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 export const SUN_DIRECTION = new THREE.Vector3(-0.68, 0.25, -0.69).normalize();
 export const EVENING_FOG_COLOR = '#D49A7A';
+export const SHARED_WIND_UNIFORM = { value: 0 };
 
 interface CloudPuff {
   baseX: number;
@@ -117,6 +118,7 @@ export class AtmosphereSystem {
 
   update(dt: number, focusX: number, focusZ: number): void {
     this.elapsed += dt;
+    SHARED_WIND_UNIFORM.value = this.elapsed;
     this.skyDome.position.set(focusX, 0, focusZ);
 
     for (let i = 0; i < this.puffs.length; i++) {

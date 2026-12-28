@@ -60,10 +60,10 @@ export class PlayerController {
       .setFriction(0.2);
     this.collider = physics.world.createCollider(colDesc, this.body);
 
-    this.controller = physics.world.createCharacterController(0.06);
+    this.controller = physics.world.createCharacterController(0.03);
     this.controller.setUp({ x: 0, y: 1, z: 0 });
     this.controller.enableAutostep(0.45, 0.25, false);
-    this.controller.enableSnapToGround(0.35);
+    this.controller.enableSnapToGround(0.4);
     this.controller.setMaxSlopeClimbAngle((48 * Math.PI) / 180);
     this.controller.setMinSlopeSlideAngle((52 * Math.PI) / 180);
     this.controller.setApplyImpulsesToDynamicBodies(true);
@@ -131,7 +131,8 @@ export class PlayerController {
       this.facingYaw = dampAngle(this.facingYaw, targetYaw, 14, dt);
     }
 
-    const footY = this.computedPos.y - (this.capsuleHalfHeight + this.capsuleRadius);
+    // Offset by 0.055m (0.03m controller skin + 0.025m boot sole clearance) so boots sit flush
+    const footY = this.computedPos.y - (this.capsuleHalfHeight + this.capsuleRadius) - 0.055;
     this.mesh.root.position.set(this.computedPos.x, footY, this.computedPos.z);
     this.mesh.root.rotation.y = this.facingYaw;
 
@@ -164,7 +165,7 @@ export class PlayerController {
 
   getPosition(out = new THREE.Vector3()): THREE.Vector3 {
     const p = this.body.translation();
-    return out.set(p.x, p.y - (this.capsuleHalfHeight + this.capsuleRadius), p.z);
+    return out.set(p.x, p.y - (this.capsuleHalfHeight + this.capsuleRadius) - 0.055, p.z);
   }
 
   getFacingYaw(): number {

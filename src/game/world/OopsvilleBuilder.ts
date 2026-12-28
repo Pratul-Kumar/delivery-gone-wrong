@@ -20,7 +20,7 @@ import {
   getSignTexture,
 } from '../engine/ProceduralTextures';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
-import { SUN_DIRECTION } from './AtmosphereSystem';
+import { SHARED_WIND_UNIFORM, SUN_DIRECTION } from './AtmosphereSystem';
 
 export interface WorldBuildResult {
   root: THREE.Group;
@@ -144,21 +144,19 @@ export function buildOopsville(
     if (r.hasCenterLine) {
       const span = r.axis === 'x' ? r.width : r.length;
       for (let offset = -span / 2 + 6; offset <= span / 2 - 6; offset += 8) {
-        // Leave intersections clean
-        if (r.axis === 'x' && (Math.abs(offset) < 9 || Math.abs(Math.abs(offset) - 124) < 9)) {
+        const wx = r.axis === 'x' ? r.x + offset : r.x;
+        const wz = r.axis === 'z' ? r.z + offset : r.z;
+        // Leave intersections clean using world coordinates
+        if (r.axis === 'x' && (Math.abs(wx) < 9 || Math.abs(Math.abs(wx) - 124) < 9)) {
           continue;
         }
         if (
           r.axis === 'z' &&
-          (Math.abs(offset) < 9 || Math.abs(offset + 108) < 9 || Math.abs(offset - 100) < 9)
+          (Math.abs(wz) < 9 || Math.abs(wz + 108) < 9 || Math.abs(wz - 100) < 9)
         ) {
           continue;
         }
-        dummy.position.set(
-          r.axis === 'x' ? r.x + offset : r.x,
-          0.065,
-          r.axis === 'z' ? r.z + offset : r.z
-        );
+        dummy.position.set(wx, 0.065, wz);
         dummy.rotation.set(0, r.axis === 'x' ? 0 : Math.PI / 2, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -828,6 +826,20 @@ function buildInstancedTownProps(
   );
   leavesMat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDir = { value: SUN_DIRECTION };
+    shader.uniforms.uWindTime = SHARED_WIND_UNIFORM;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uWindTime;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float canopyH = max(0.0, position.y + 1.4);
+        vec4 wBase = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        transformed.x += sin(uWindTime * 1.85 + wBase.x * 0.14 + wBase.z * 0.11) * canopyH * 0.055;`
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -939,7 +951,12 @@ function buildInstancedTownProps(
   const poleMat = trackMat(new THREE.MeshStandardMaterial({ color: '#394652', roughness: 0.5 }));
   const bulbGeo = trackGeo(new THREE.BoxGeometry(0.6, 0.28, 0.6));
   const bulbMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#FFF3B0', emissive: '#F5B942', emissiveIntensity: 0.65 })
+    new THREE.MeshStandardMaterial({
+      color: '#FFF9D6',
+      emissive: '#FFD166',
+      emissiveIntensity: 2.4,
+      toneMapped: false,
+    })
   );
 
   const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampCoords.length);
@@ -1150,9 +1167,9 @@ function buildSplineRoad(
       indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
     }
 
-    if (i > 1 && i < segments - 1 && i % 3 === 0) {
+    if (i > 2 && i < segments - 2 && i % 3 === 0) {
       dummy.position.set(pt.x, 0.068, pt.z);
-      dummy.rotation.set(0, Math.atan2(tangent.z, tangent.x), 0);
+      dummy.rotation.set(0, -Math.atan2(tangent.z, tangent.x), 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       stripeMatrices.push(dummy.matrix.clone());

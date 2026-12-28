@@ -617,7 +617,8 @@ export class GameEngine {
     );
 
     this.chunkStreamer.update(focusPos.x, focusPos.z);
-    this.weatherGrass.update(rawDt, focusPos.x, focusPos.z);
+    this.weatherGrass.setRainActive(this.comedyEvents.isSlipperyActive());
+    this.weatherGrass.update(rawDt, focusPos.x, focusPos.z, this.renderer.camera.position);
     this.lakeWater.update(
       rawDt,
       this.renderer.renderer,

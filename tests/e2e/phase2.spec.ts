@@ -70,7 +70,17 @@ test('Phase 2: Enter van, drive with Rapier vehicle physics, and exit safely', a
     await expect(page.getByTestId('mobile-steer-pad')).toBeVisible();
     const gasBtn = page.getByTestId('touch-gas');
     await gasBtn.dispatchEvent('pointerdown');
-    await page.waitForTimeout(1400);
+    await expect
+      .poll(
+        async () =>
+          page.evaluate((start) => {
+            const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { playerPos: { x: number; z: number } } } }).__DGW_ENGINE__;
+            const p = eng.buildSnapshot().playerPos;
+            return Math.hypot(p.x - start.x, p.z - start.z);
+          }, drivingStart.playerPos),
+        { timeout: 4500 }
+      )
+      .toBeGreaterThan(2.2);
     await gasBtn.dispatchEvent('pointerup');
   } else {
     await page.keyboard.down('KeyW');

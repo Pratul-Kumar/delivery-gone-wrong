@@ -149,14 +149,18 @@ export const App: React.FC = () => {
                 className="btn btn-ghost btn-sm"
                 onClick={() => engine?.setPerfVisible(!hud.perfVisible)}
               >
-                {hud.perfVisible ? 'Hide Stats' : 'Stats (F3)'}
+                {hud.perfVisible
+                  ? 'Hide Stats'
+                  : hud.showTouchControls
+                  ? 'Stats'
+                  : 'Stats (F3)'}
               </button>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => engine?.setScreen('paused')}
               >
-                Pause (Esc)
+                {hud.showTouchControls ? 'Pause' : 'Pause (Esc)'}
               </button>
             </div>
           </div>

@@ -109,7 +109,9 @@ export class ThreeRenderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = cfg.shadowsEnabled;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = this.isSoftwareWebGL()
+      ? THREE.PCFShadowMap
+      : THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -118,6 +120,7 @@ export class ThreeRenderer {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(EVENING_FOG_COLOR);
     this.scene.fog = new THREE.FogExp2(EVENING_FOG_COLOR, this.getFogDensity(initialQuality));
+    this.scene.environmentIntensity = 0.85;
 
     const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(60, aspect, 0.2, 540);
