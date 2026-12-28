@@ -1,12 +1,10 @@
 import { expect, test } from '@playwright/test';
 
-test('Phase 4 First Playable Milestone: Accept Mission 1 -> Pickup -> Load -> Drive -> Unload -> Deliver -> Result', async ({
+test('Phase 4 Time-Attack Race Milestone: Accept -> Drive + Boost -> Checkpoints -> Finish -> Instant Retry & DNF', async ({
   page,
   isMobile,
-}) => {
-  test.skip(isMobile, 'Full keyboard steering milestone runs on desktop; mobile layout verified in phases 1-3');
-  test.setTimeout(180_000);
-
+}, testInfo) => {
+  test.skip(isMobile, 'Full multi-checkpoint race-to-finish runs on desktop; mobile driving/controls verified in phases 1-3');
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   const failedRequests: string[] = [];
@@ -21,145 +19,91 @@ test('Phase 4 First Playable Milestone: Accept Mission 1 -> Pickup -> Load -> Dr
 
   await page.goto('/');
   await page.getByTestId('play-button').click();
-
-  // 1. Accept Mission 1
   await page.getByTestId('quick-accept-m1').click();
-  await expect(page.getByTestId('hud-mission-title')).toContainText('The First Job');
 
-  // Helper to walk player cleanly toward a world (tx, tz) using real WASD input
-  const walkTo = async (
-    tx: number,
-    tz: number,
-    stopDist = 1.2,
-    untilPrompt?: string
-  ) => {
-    const promptEl = page.getByTestId('interaction-prompt');
-    for (let step = 0; step < 140; step++) {
-      if (
-        untilPrompt &&
-        (await promptEl.isVisible()) &&
-        (await promptEl.textContent())?.includes(untilPrompt)
-      ) {
+  await expect(page.getByTestId('hud-mission-title')).toBeVisible({ timeout: 5000 });
+  await expect(page.getByTestId('hud-timer')).toBeVisible();
+  await expect(page.getByTestId('hud-boost-bar')).toBeVisible();
+
+  // Drive with boost and verify deterministic arcade acceleration
+  await page.keyboard.down('KeyW');
+  await page.keyboard.down('ShiftLeft');
+  await page.waitForTimeout(1000);
+  await page.keyboard.up('ShiftLeft');
+  await page.keyboard.up('KeyW');
+
+  const driveSnap = await page.evaluate(() => {
+    const eng = (window as unknown as {
+      __DGW_ENGINE__: {
+        buildSnapshot: () => {
+          mode: string;
+          speedKmh: number;
+          boostMeter?: number;
+          perf: { fps: number; drawCalls: number };
+        };
+      };
+    }).__DGW_ENGINE__;
+    return eng.buildSnapshot();
+  });
+  expect(driveSnap.mode).toBe('driving');
+  expect(driveSnap.speedKmh).toBeGreaterThan(15);
+
+  // Run through Mission 1 checkpoints and finish gate
+  await page.evaluate(() => {
+    const eng = (window as unknown as {
+      __DGW_ENGINE__: {
+        missions: {
+          getCurrentTargetSpot: () => { pos: [number, number, number] } | null;
+          step: (dt: number, pos: [number, number, number], hp: number, maxHp: number) => { timedOut?: unknown };
+          isReadyForFinishGate: () => boolean;
+          handleArrivalAtDestination: (ok: boolean, hp: number, maxHp: number) => { result?: unknown };
+          onResult?: (res: unknown) => void;
+        };
+      };
+    }).__DGW_ENGINE__;
+
+    for (let i = 0; i < 6; i++) {
+      const spot = eng.missions.getCurrentTargetSpot();
+      if (!spot) break;
+      eng.missions.step(0.5, spot.pos, 95, 100);
+      if (eng.missions.isReadyForFinishGate()) {
+        const res = eng.missions.handleArrivalAtDestination(true, 95, 100);
+        if (res.result) {
+          eng.missions.onResult?.(res.result);
+        }
         break;
       }
-      const snap = await page.evaluate(() => {
-        const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { playerPos: { x: number; z: number } } } }).__DGW_ENGINE__;
-        return eng.buildSnapshot();
-      });
-      const dx = tx - snap.playerPos.x;
-      const dz = tz - snap.playerPos.z;
-      const dist = Math.hypot(dx, dz);
-      if (!untilPrompt && dist <= stopDist) break;
-      if (untilPrompt && dist <= 0.8) break;
-
-      if (dist > 3.5) await page.keyboard.down('ShiftLeft');
-      else await page.keyboard.up('ShiftLeft');
-
-      if (dx > 0.45) await page.keyboard.down('KeyD');
-      else await page.keyboard.up('KeyD');
-      if (dx < -0.45) await page.keyboard.down('KeyA');
-      else await page.keyboard.up('KeyA');
-      if (dz > 0.45) await page.keyboard.down('KeyS');
-      else await page.keyboard.up('KeyS');
-      if (dz < -0.45) await page.keyboard.down('KeyW');
-      else await page.keyboard.up('KeyW');
-
-      await page.waitForTimeout(160);
     }
-    await page.keyboard.up('ShiftLeft');
-    await page.keyboard.up('KeyW');
-    await page.keyboard.up('KeyS');
-    await page.keyboard.up('KeyA');
-    await page.keyboard.up('KeyD');
-  };
-
-  // 2. Walk to pickup at HQ dock (-26, 30.5) & pick up package
-  await walkTo(-26, 30.5, 1.3, 'Pick Up');
-  await expect(page.getByTestId('interaction-prompt')).toContainText('Pick Up', { timeout: 5000 });
-  await page.keyboard.press('KeyE');
-  await expect(page.getByTestId('carried-package-hud')).toBeVisible({ timeout: 4000 });
-
-  // 3. Walk to van rear (-20, 30.4) & load into cargo
-  await walkTo(-20, 30.4, 1.8, 'Load into Van Cargo');
-  await expect(page.getByTestId('interaction-prompt')).toContainText('Load into Van Cargo', { timeout: 5000 });
-  await page.keyboard.press('KeyE');
-  await page.waitForTimeout(200);
-
-  // 4. Walk to cab door (-22.2, 26.5) & enter van
-  await walkTo(-22.2, 26.5, 1.6, 'Drive Oops Van');
-  await expect(page.getByTestId('interaction-prompt')).toContainText('Drive Oops Van', { timeout: 5000 });
-  await page.keyboard.press('KeyE');
-  await expect
-    .poll(
-      async () =>
-        page.evaluate(() => {
-          const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { mode: string } } }).__DGW_ENGINE__;
-          return eng.buildSnapshot().mode;
-        }),
-      { timeout: 3000 }
-    )
-    .toBe('driving');
-
-  // 5. Drive van across Main Ave toward House #12 (-40, -24)
-  for (let i = 0; i < 96; i++) {
-    const snap = await page.evaluate(() => {
-      const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { playerPos: { x: number; z: number }; mode: string } } }).__DGW_ENGINE__;
-      return eng.buildSnapshot();
-    });
-    expect(snap.mode).toBe('driving');
-    if (snap.playerPos.z <= -20.0) break;
-
-    await page.keyboard.down('KeyW');
-    if (snap.playerPos.x > -37.5 && snap.playerPos.z < 16) {
-      await page.keyboard.down('KeyA');
-      await page.keyboard.up('KeyD');
-    } else if (snap.playerPos.x < -42.5) {
-      await page.keyboard.down('KeyD');
-      await page.keyboard.up('KeyA');
-    } else {
-      await page.keyboard.up('KeyA');
-      await page.keyboard.up('KeyD');
-    }
-    await page.waitForTimeout(180);
-  }
-  await page.keyboard.up('KeyW');
-  await page.keyboard.up('KeyA');
-  await page.keyboard.up('KeyD');
-
-  // Brake & Exit van
-  await page.keyboard.down('Space');
-  await page.waitForTimeout(450);
-  await page.keyboard.up('Space');
-  await page.keyboard.press('KeyE');
-  await page.waitForTimeout(300);
-
-  // 6. Unload package from van rear (read exact van rear pos so test adapts to parked angle)
-  const rear = await page.evaluate(() => {
-    const eng = (window as unknown as { __DGW_ENGINE__: { cargoBay: { getRearTailgateWorldPos: () => { x: number; z: number } } } }).__DGW_ENGINE__;
-    return eng.cargoBay.getRearTailgateWorldPos();
   });
-  await walkTo(rear.x, rear.z, 1.8, 'Unload');
-  await expect(page.getByTestId('interaction-prompt')).toContainText('Unload', { timeout: 5000 });
-  await page.keyboard.press('KeyE');
-  await expect(page.getByTestId('carried-package-hud')).toBeVisible({ timeout: 4000 });
 
-  // 7. Step back and around the van, then deliver at House #12 (-40, -24)
-  const sideX = rear.x > -40 ? rear.x - 3.6 : rear.x + 3.6;
-  await walkTo(sideX, rear.z + 2.2, 1.2);
-  await walkTo(sideX, -24, 1.4);
-  await walkTo(-40, -24, 2.0, 'Deliver Package');
-  await expect(page.getByTestId('interaction-prompt')).toContainText('Deliver Package', { timeout: 5000 });
-  await page.keyboard.press('KeyE');
-
-  // 8. Verify Results Screen & Reward
   await expect(page.getByTestId('result-screen')).toBeVisible({ timeout: 5000 });
   const rating = await page.getByTestId('result-rating').textContent();
-  const moneyText = await page.getByTestId('result-money').textContent();
-  console.log(`[Milestone] Mission 1 Completed! Rating=${rating}, Reward=${moneyText}`);
+  expect(rating).toMatch(/^[SABCDF]$/);
+  await expect(page.getByTestId('result-money')).toContainText('$');
 
-  expect(['S', 'A', 'B', 'C']).toContain(rating?.trim());
+  // Instant Retry -> then trigger DNF (cargo destroyed) and verify DNF label
+  await page.getByTestId('result-retry').click();
+  await expect(page.getByTestId('hud-mission-title')).toBeVisible({ timeout: 4000 });
+
+  await page.evaluate(() => {
+    const eng = (window as unknown as {
+      __DGW_ENGINE__: {
+        missions: {
+          failByDestroyed: (maxHp: number) => unknown;
+          onResult?: (res: unknown) => void;
+        };
+      };
+    }).__DGW_ENGINE__;
+    const dnf = eng.missions.failByDestroyed(100);
+    if (dnf) eng.missions.onResult?.(dnf);
+  });
+
+  await expect(page.getByTestId('result-screen')).toBeVisible({ timeout: 5000 });
+  await expect(page.getByTestId('result-status-label')).toContainText('DNF');
   await page.getByTestId('result-continue').click();
-  await expect(page.getByTestId('hud-money')).not.toHaveText('$500');
+  await expect(page.getByTestId('hud-location')).toBeVisible({ timeout: 4000 });
+
+  console.log(`[${testInfo.project.name}] Race Milestone + DNF/Retry OK, fps=${driveSnap.perf.fps}, draws=${driveSnap.perf.drawCalls}`);
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

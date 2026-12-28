@@ -68,6 +68,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="setting-row">
+          <span>Meme Stop Audio</span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="toggle-meme-audio"
+            onClick={() => onAudioChange({ memeAudioEnabled: audio.memeAudioEnabled === false })}
+          >
+            {audio.memeAudioEnabled === false ? 'OFF' : 'ON'}
+          </button>
+        </div>
+
+        <div className="setting-row">
           <span>SFX Volume</span>
           <input
             type="range"

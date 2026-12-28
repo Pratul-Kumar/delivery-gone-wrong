@@ -1,9 +1,12 @@
-import * as THREE from 'three';
-import { getMissionById, MISSIONS, type MissionDef } from '../../data/missions';
-import { CUSTOMER_DESTINATIONS, PICKUP_POINTS, type ZoneSpot } from '../../data/townLayout';
-import type { PackageEntity, PackageManager } from '../packages/PackageManager';
-import type { WorldMarkers } from '../world/WorldMarkers';
+import { getMissionById, type MissionDef } from '../../data/missions';
+import { getRaceCourseForMission, type RaceCheckpointSpec, type RaceCourseSpec } from '../../data/raceCourses';
+import {
+  CUSTOMER_DESTINATIONS,
+  PICKUP_POINTS,
+} from '../../data/townLayout';
 import { evaluateDelivery, type DeliveryResult } from './ScoringEngine';
+
+export type SpotPoint = (typeof PICKUP_POINTS)[number];
 
 export type MissionStage = 'idle' | 'to_pickup' | 'to_destination';
 
@@ -12,291 +15,441 @@ export interface ActiveMissionHud {
   title: string;
   stage: MissionStage;
   objectiveText: string;
-  targetLabel: string;
-  distanceMeters: number;
+  targetName: string;
+  targetPosition: [number, number, number];
   timeRemainingSec: number;
-  timeLimitSec: number;
+  elapsedSec: number;
+  parTimeSec: number;
+  packageHp: number;
+  packageMaxHp: number;
   packageConditionPct: number;
+  distanceMeters: number;
+  packageLabel: string;
   redirected: boolean;
+  checkpointIndex: number;
+  totalCheckpoints: number;
+  lastSplitDeltaText: string | null;
+  finalStretch: boolean;
+  bonusGatesHit: number;
+  sectorSplitsSec: number[];
+}
+
+export interface MissionStepEvents {
+  checkpointReached?: RaceCheckpointSpec;
+  bonusGateReached?: RaceCheckpointSpec;
+  redirectedTo?: SpotPoint;
+  finalStretchEntered?: boolean;
+  timedOut?: DeliveryResult;
 }
 
 export class MissionManager {
-  private readonly packages: PackageManager;
-  private readonly markers: WorldMarkers;
-
   private activeMission: MissionDef | null = null;
+  private activeCourse: RaceCourseSpec | null = null;
   private stage: MissionStage = 'idle';
-  private activePackageId: string | null = null;
-  private currentDestId: string | null = null;
-  private redirected = false;
   private elapsedSec = 0;
-  private noticeBanner: string | null = null;
-  private noticeTimer = 0;
+  private timeRemainingSec = 0;
+  private checkpointIndex = 0;
+  private hitBonusGateIds = new Set<string>();
+  private detourPending = false;
+  private redirected = false;
+  private majorImpacts = 0;
+  private finalStretchTriggered = false;
+  private lastSplitDeltaText: string | null = null;
+  private splitBannerTimer = 0;
+  private sectorSplitsSec: number[] = [];
+  private activePackageId: string | null = null;
+  private bestCombo = 1;
+  onResult?: (result: DeliveryResult) => void;
 
-  private onCompleteCb?: (result: DeliveryResult) => void;
-
-  constructor(packages: PackageManager, markers: WorldMarkers) {
-    this.packages = packages;
-    this.markers = markers;
-  }
-
-  onResult(cb: (result: DeliveryResult) => void): void {
-    this.onCompleteCb = cb;
-  }
+  constructor(_packages?: unknown, _npcs?: unknown) {}
 
   getActiveMission(): MissionDef | null {
     return this.activeMission;
+  }
+
+  getActiveCourse(): RaceCourseSpec | null {
+    return this.activeCourse;
   }
 
   getStage(): MissionStage {
     return this.stage;
   }
 
-  getActivePackage(): PackageEntity | undefined {
-    return this.activePackageId ? this.packages.getPackage(this.activePackageId) : undefined;
+  getActivePackageId(): string | null {
+    return this.activePackageId;
   }
 
-  getNoticeBanner(): string | null {
-    return this.noticeTimer > 0 ? this.noticeBanner : null;
+  setActivePackageId(id: string): void {
+    this.activePackageId = id;
   }
 
-  showNotice(text: string, duration = 4.0): void {
-    this.noticeBanner = text;
-    this.noticeTimer = duration;
-  }
-
-  startMission(missionId: string, scannerOwned = false): boolean {
-    const def = getMissionById(missionId) ?? MISSIONS[0];
-    if (!def) return false;
-
-    this.packages.clearAll();
-    this.activeMission = def;
-    this.stage = 'to_pickup';
-    this.elapsedSec = 0;
-    this.redirected = false;
-
-    const pickup = PICKUP_POINTS.find((p) => p.id === def.pickupId) ?? PICKUP_POINTS[0]!;
-    const initialDestId =
-      scannerOwned && def.redirectDestinationId
-        ? def.redirectDestinationId
-        : def.destinationId;
-
-    this.currentDestId = initialDestId;
-    if (scannerOwned && def.redirectDestinationId) {
-      this.redirected = true;
-      this.showNotice('Delivery Scanner spotted an updated address!', 4.5);
-    } else {
-      this.showNotice(`Mission Accepted: ${def.title}`, 3.5);
+  recordMajorImpact(): void {
+    if (this.activeMission) {
+      this.majorImpacts++;
     }
-
-    const pkg = this.packages.spawnPackage(
-      def.packageType,
-      { x: pickup.x, y: pickup.y, z: pickup.z },
-      initialDestId,
-      `mission-${def.id}`
-    );
-    this.activePackageId = pkg.id;
-
-    this.markers.setTarget(pickup, '#F5B942');
-    return true;
   }
 
-  abandonMission(): void {
-    if (!this.activeMission) return;
-    const pkg = this.getActivePackage();
+  recordCombo(combo: number): void {
+    if (combo > this.bestCombo) {
+      this.bestCombo = combo;
+    }
+  }
+
+  addBonusTime(sec: number, label?: string): void {
+    if (!this.activeMission || sec <= 0) return;
+    this.timeRemainingSec += sec;
+    this.lastSplitDeltaText = label ?? `+${sec}s BONUS`;
+    this.splitBannerTimer = 2.6;
+  }
+
+  startMission(missionId: string): {
+    mission: MissionDef;
+    pickup: SpotPoint;
+    destination: SpotPoint;
+    course: RaceCourseSpec;
+  } | null {
+    const mission = getMissionById(missionId);
+    if (!mission) return null;
+    const pickup = PICKUP_POINTS.find((p) => p.id === mission.pickupId);
+    const destination = CUSTOMER_DESTINATIONS.find((d) => d.id === mission.destinationId);
+    if (!pickup || !destination) return null;
+
+    const course = getRaceCourseForMission(mission.id);
+    this.activeMission = mission;
+    this.activeCourse = course;
+    // In time-attack courier racing, cargo is strapped into the van at start so you launch straight into the run!
+    this.stage = 'to_destination';
+    this.elapsedSec = 0;
+    this.timeRemainingSec = mission.timeLimitSec;
+    this.checkpointIndex = 0;
+    this.hitBonusGateIds.clear();
+    this.detourPending = false;
+    this.redirected = false;
+    this.majorImpacts = 0;
+    this.finalStretchTriggered = false;
+    this.lastSplitDeltaText = null;
+    this.splitBannerTimer = 0;
+    this.sectorSplitsSec = [];
+    this.activePackageId = null;
+    this.bestCombo = 1;
+
+    return { mission, pickup, destination, course };
+  }
+
+  abandonMission(hpRemaining = 0, maxHp = 100): DeliveryResult | null {
+    if (!this.activeMission) return null;
     const result = evaluateDelivery({
       mission: this.activeMission,
       completed: false,
       failureReason: 'abandoned',
-      timeTakenSec: this.elapsedSec,
-      hpRemaining: pkg?.hp ?? 0,
-      maxHp: pkg?.maxHp ?? 100,
-      majorImpacts: pkg?.majorImpacts ?? 0,
+      timeTakenSec: Math.round(this.elapsedSec * 10) / 10,
+      hpRemaining,
+      maxHp,
+      majorImpacts: this.majorImpacts,
+      bestCombo: this.bestCombo,
+      sectorSplitsSec: [...this.sectorSplitsSec],
     });
-    this.resetActive();
-    this.onCompleteCb?.(result);
+    this.clear();
+    return result;
   }
 
-  getCurrentTargetSpot(): ZoneSpot | null {
+  failByDestroyed(maxHp = 100): DeliveryResult | null {
     if (!this.activeMission) return null;
-    if (this.stage === 'to_pickup') {
-      return PICKUP_POINTS.find((p) => p.id === this.activeMission!.pickupId) ?? null;
-    }
-    if (this.stage === 'to_destination' && this.currentDestId) {
-      return CUSTOMER_DESTINATIONS.find((d) => d.id === this.currentDestId) ?? null;
-    }
-    return null;
+    const result = evaluateDelivery({
+      mission: this.activeMission,
+      completed: false,
+      failureReason: 'destroyed',
+      timeTakenSec: Math.round(this.elapsedSec * 10) / 10,
+      hpRemaining: 0,
+      maxHp,
+      majorImpacts: this.majorImpacts,
+      bestCombo: this.bestCombo,
+      sectorSplitsSec: [...this.sectorSplitsSec],
+    });
+    this.clear();
+    return result;
   }
 
-  isPlayerInDeliveryZone(playerPos: THREE.Vector3): boolean {
-    if (this.stage !== 'to_destination') return false;
-    const dest = this.getCurrentTargetSpot();
-    if (!dest) return false;
-    return Math.hypot(playerPos.x - dest.x, playerPos.z - dest.z) <= 3.6;
-  }
+  step(
+    dt: number,
+    vanPos: [number, number, number],
+    packageHp: number,
+    packageMaxHp: number
+  ): MissionStepEvents {
+    const events: MissionStepEvents = {};
+    if (!this.activeMission || !this.activeCourse) return events;
 
-  tryDeliverCarried(playerPos: THREE.Vector3): boolean {
-    if (this.stage !== 'to_destination' || !this.activeMission) return false;
-    const carried = this.packages.getCarriedPackage();
-    if (!carried || carried.id !== this.activePackageId) {
-      if (this.isPlayerInDeliveryZone(playerPos)) {
-        this.showNotice('Bring the mission package to deliver!', 2.5);
-      }
-      return false;
-    }
-    if (!this.isPlayerInDeliveryZone(playerPos)) return false;
-
-    return this.handleArrivalAtDestination(carried);
-  }
-
-  step(dt: number, playerPos: THREE.Vector3): void {
-    if (this.noticeTimer > 0) {
-      this.noticeTimer = Math.max(0, this.noticeTimer - dt);
-    }
-
-    if (!this.activeMission) return;
     this.elapsedSec += dt;
-
-    const pkg = this.getActivePackage();
-    if (!pkg) return;
-
-    // Check failure: package destroyed
-    if (pkg.hp <= 0) {
-      const result = evaluateDelivery({
-        mission: this.activeMission,
-        completed: false,
-        failureReason: 'destroyed',
-        timeTakenSec: this.elapsedSec,
-        hpRemaining: 0,
-        maxHp: pkg.maxHp,
-        majorImpacts: pkg.majorImpacts,
-      });
-      this.resetActive();
-      this.onCompleteCb?.(result);
-      return;
+    this.timeRemainingSec = Math.max(0, this.timeRemainingSec - dt);
+    if (this.splitBannerTimer > 0) {
+      this.splitBannerTimer = Math.max(0, this.splitBannerTimer - dt);
+      if (this.splitBannerTimer === 0) {
+        this.lastSplitDeltaText = null;
+      }
     }
 
-    // Check failure: timeout
-    if (this.elapsedSec >= this.activeMission.timeLimitSec) {
-      const result = evaluateDelivery({
+    if (this.timeRemainingSec <= 0) {
+      events.timedOut = evaluateDelivery({
         mission: this.activeMission,
         completed: false,
         failureReason: 'timeout',
-        timeTakenSec: this.activeMission.timeLimitSec,
-        hpRemaining: pkg.hp,
-        maxHp: pkg.maxHp,
-        majorImpacts: pkg.majorImpacts,
+        timeTakenSec: Math.round(this.elapsedSec * 10) / 10,
+        hpRemaining: packageHp,
+        maxHp: packageMaxHp,
+        majorImpacts: this.majorImpacts,
+        bestCombo: this.bestCombo,
+        sectorSplitsSec: [...this.sectorSplitsSec],
       });
-      this.resetActive();
-      this.onCompleteCb?.(result);
-      return;
+      this.clear();
+      return events;
     }
 
-    // Transition from pickup to destination once package is picked up or loaded
-    if (this.stage === 'to_pickup') {
-      if (pkg.state === 'carried' || pkg.state === 'loaded') {
-        this.stage = 'to_destination';
-        const dest = this.getCurrentTargetSpot();
-        if (dest) {
-          this.markers.setTarget(dest, '#50C878');
-          this.showNotice(`Head to ${dest.label}!`, 3.5);
-        }
-      }
-    } else if (this.stage === 'to_destination') {
-      // Allow delivering by tossing/dropping package directly into destination mat!
-      const dest = this.getCurrentTargetSpot();
-      if (dest && pkg.state === 'world') {
-        const t = pkg.rigidBody.translation();
-        const dist = Math.hypot(t.x - dest.x, t.z - dest.z);
-        const speed = Math.hypot(pkg.rigidBody.linvel().x, pkg.rigidBody.linvel().z);
-        if (dist <= 2.6 && Math.abs(t.y - dest.y) <= 2.0 && speed < 3.0) {
-          this.handleArrivalAtDestination(pkg);
-          return;
-        }
-      }
-      // Also trigger Wrong Address redirect when player walks onto decoy porch with the box
-      if (
-        this.activeMission.redirectDestinationId &&
-        !this.redirected &&
-        this.isPlayerInDeliveryZone(playerPos) &&
-        this.packages.getCarriedPackage()?.id === pkg.id
-      ) {
-        this.handleArrivalAtDestination(pkg);
+    // Check final stretch threshold
+    if (
+      !this.finalStretchTriggered &&
+      (this.timeRemainingSec <= this.activeCourse.finalStretchRemainingSec ||
+        this.checkpointIndex >= this.activeCourse.checkpoints.length)
+    ) {
+      this.finalStretchTriggered = true;
+      events.finalStretchEntered = true;
+    }
+
+    // Check bonus gates (anytime during run)
+    for (const bg of this.activeCourse.bonusGates) {
+      if (this.hitBonusGateIds.has(bg.id)) continue;
+      const dx = vanPos[0] - bg.position[0];
+      const dz = vanPos[2] - bg.position[2];
+      if (dx * dx + dz * dz <= bg.radius * bg.radius) {
+        this.hitBonusGateIds.add(bg.id);
+        const bonus = bg.bonusTimeSec ?? 4;
+        this.addBonusTime(bonus, `${bg.label}`);
+        events.bonusGateReached = bg;
       }
     }
+
+    // Check current active checkpoint (or detour checkpoint)
+    const activeCp = this.getCurrentCheckpointSpec();
+    if (activeCp) {
+      const dx = vanPos[0] - activeCp.position[0];
+      const dz = vanPos[2] - activeCp.position[2];
+      if (dx * dx + dz * dz <= activeCp.radius * activeCp.radius) {
+        events.checkpointReached = activeCp;
+        if (activeCp.isSectorSplit) {
+          this.sectorSplitsSec.push(Math.round(this.elapsedSec * 10) / 10);
+          this.lastSplitDeltaText = `SECTOR ${this.sectorSplitsSec.length}: ${this.elapsedSec.toFixed(1)}s`;
+          this.splitBannerTimer = 2.6;
+        } else {
+          this.lastSplitDeltaText = `CP CLEAR: ${activeCp.label}`;
+          this.splitBannerTimer = 2.0;
+        }
+
+        if (this.detourPending) {
+          this.detourPending = false;
+          if (activeCp.bonusTimeSec) {
+            this.timeRemainingSec += activeCp.bonusTimeSec;
+          }
+        } else {
+          const prevIdx = this.checkpointIndex;
+          this.checkpointIndex++;
+          if (
+            !this.redirected &&
+            this.activeMission.redirectDestinationId &&
+            this.activeCourse.detourAtCheckpointIndex === prevIdx
+          ) {
+            this.redirected = true;
+            if (this.activeCourse.detourCheckpoint) {
+              this.detourPending = true;
+            }
+            const redir = CUSTOMER_DESTINATIONS.find(
+              (d) => d.id === this.activeMission?.redirectDestinationId
+            );
+            if (redir) {
+              events.redirectedTo = redir;
+              this.lastSplitDeltaText = 'WRONG ADDRESS! REROUTING!';
+              this.splitBannerTimer = 3.2;
+            }
+          }
+        }
+      }
+    }
+
+    return events;
   }
 
-  private handleArrivalAtDestination(pkg: PackageEntity): boolean {
-    if (!this.activeMission) return false;
+  getCurrentCheckpointSpec(): RaceCheckpointSpec | null {
+    if (!this.activeCourse) return null;
+    if (this.detourPending && this.activeCourse.detourCheckpoint) {
+      return this.activeCourse.detourCheckpoint;
+    }
+    return this.activeCourse.checkpoints[this.checkpointIndex] ?? null;
+  }
 
-    // Handle Wrong Address redirect!
+  getNextBonusGate(): RaceCheckpointSpec | null {
+    if (!this.activeCourse) return null;
+    return this.activeCourse.bonusGates.find((bg) => !this.hitBonusGateIds.has(bg.id)) ?? null;
+  }
+
+  getCurrentDestination(): SpotPoint | null {
+    if (!this.activeMission) return null;
+    const destId =
+      this.redirected && this.activeMission.redirectDestinationId
+        ? this.activeMission.redirectDestinationId
+        : this.activeMission.destinationId;
+    return CUSTOMER_DESTINATIONS.find((d) => d.id === destId) ?? null;
+  }
+
+  isReadyForFinishGate(): boolean {
+    if (!this.activeCourse) return false;
+    return !this.detourPending && this.checkpointIndex >= this.activeCourse.checkpoints.length;
+  }
+
+  handleArrivalAtDestination(
+    _isPackageAtDestination: boolean,
+    hpRemaining: number,
+    maxHp: number
+  ): { result?: DeliveryResult; redirectedTo?: SpotPoint } {
+    if (!this.activeMission) return {};
+
+    // If a detour wasn't triggered yet via checkpoint but mission has redirect, trigger it once
     if (this.activeMission.redirectDestinationId && !this.redirected) {
       this.redirected = true;
-      this.currentDestId = this.activeMission.redirectDestinationId;
-      pkg.destinationId = this.currentDestId;
-      const newDest = this.getCurrentTargetSpot();
-      if (newDest) {
-        this.markers.setTarget(newDest, '#50C878');
-        this.showNotice(
-          `Wrong Address! Note says: "Moved to ${newDest.label}!"`,
-          5.0
-        );
+      const redir = CUSTOMER_DESTINATIONS.find(
+        (d) => d.id === this.activeMission?.redirectDestinationId
+      );
+      if (redir) {
+        return { redirectedTo: redir };
       }
-      return false;
     }
 
     const result = evaluateDelivery({
       mission: this.activeMission,
       completed: true,
-      timeTakenSec: this.elapsedSec,
-      hpRemaining: pkg.hp,
-      maxHp: pkg.maxHp,
-      majorImpacts: pkg.majorImpacts,
+      timeTakenSec: Math.round(this.elapsedSec * 10) / 10,
+      hpRemaining,
+      maxHp,
+      majorImpacts: this.majorImpacts,
+      bestCombo: this.bestCombo,
+      sectorSplitsSec: [...this.sectorSplitsSec],
     });
-    this.packages.markDelivered(pkg.id);
-    this.resetActive();
-    this.onCompleteCb?.(result);
-    return true;
+
+    this.clear();
+    return { result };
   }
 
-  private resetActive(): void {
-    this.activeMission = null;
-    this.stage = 'idle';
-    this.activePackageId = null;
-    this.currentDestId = null;
-    this.markers.setTarget(null);
-  }
+  getHud(
+    packageHp: number,
+    packageMaxHp: number,
+    packageLabel: string,
+    vanPos?: [number, number, number]
+  ): ActiveMissionHud | null {
+    if (!this.activeMission || !this.activeCourse) return null;
 
-  getHudState(focusPos: THREE.Vector3): ActiveMissionHud | null {
-    if (!this.activeMission) return null;
-    const target = this.getCurrentTargetSpot();
-    const pkg = this.getActivePackage();
-    const dist = target
-      ? Math.round(Math.hypot(focusPos.x - target.x, focusPos.z - target.z))
+    const cp = this.getCurrentCheckpointSpec();
+    const dest = this.getCurrentDestination();
+    const targetName = cp ? cp.label : dest?.label ?? 'Finish Gate';
+    const targetPosition: [number, number, number] = cp
+      ? cp.position
+      : dest
+        ? [dest.x, dest.y, dest.z]
+        : [0, 0, 0];
+
+    const totalCheckpoints = this.activeCourse.checkpoints.length;
+    const objectiveText = cp
+      ? `Gate ${Math.min(this.checkpointIndex + 1, totalCheckpoints)}/${totalCheckpoints}: ${cp.label}`
+      : `FINISH LINE: ${dest?.label ?? 'Drop-off'}`;
+
+    const packageConditionPct =
+      packageMaxHp > 0 ? Math.max(0, Math.min(100, Math.round((packageHp / packageMaxHp) * 100))) : 0;
+    const distanceMeters = vanPos
+      ? Math.round(
+          Math.hypot(vanPos[0] - targetPosition[0], vanPos[2] - targetPosition[2])
+        )
       : 0;
-
-    let objectiveText = '';
-    if (this.stage === 'to_pickup') {
-      objectiveText = `Collect ${pkg?.spec.name ?? 'package'} at ${target?.label ?? 'pickup'}`;
-    } else if (pkg?.state === 'carried') {
-      objectiveText = `Deliver to ${target?.label ?? 'customer'} (or load in van)`;
-    } else if (pkg?.state === 'loaded') {
-      objectiveText = `Drive to ${target?.label ?? 'customer'}, unload & deliver`;
-    } else {
-      objectiveText = `Grab your dropped package and bring it to ${target?.label ?? 'customer'}`;
-    }
 
     return {
       missionId: this.activeMission.id,
-      title: `M${this.activeMission.number}: ${this.activeMission.title}`,
+      title: this.activeMission.title,
       stage: this.stage,
       objectiveText,
-      targetLabel: target?.label ?? '',
-      distanceMeters: dist,
-      timeRemainingSec: Math.max(0, Math.ceil(this.activeMission.timeLimitSec - this.elapsedSec)),
-      timeLimitSec: this.activeMission.timeLimitSec,
-      packageConditionPct: pkg ? Math.round((pkg.hp / pkg.maxHp) * 100) : 100,
+      targetName,
+      targetPosition,
+      timeRemainingSec: this.timeRemainingSec,
+      elapsedSec: this.elapsedSec,
+      parTimeSec: Math.round(this.activeMission.timeLimitSec * 0.72),
+      packageHp,
+      packageMaxHp,
+      packageConditionPct,
+      distanceMeters,
+      packageLabel,
       redirected: this.redirected,
+      checkpointIndex: this.checkpointIndex,
+      totalCheckpoints,
+      lastSplitDeltaText: this.lastSplitDeltaText,
+      finalStretch: this.finalStretchTriggered,
+      bonusGatesHit: this.hitBonusGateIds.size,
+      sectorSplitsSec: [...this.sectorSplitsSec],
     };
+  }
+
+  getHudState(
+    packageHp = 100,
+    packageMaxHp = 100,
+    packageLabel = 'Cargo',
+    vanPos?: [number, number, number]
+  ): ActiveMissionHud | null {
+    return this.getHud(packageHp, packageMaxHp, packageLabel, vanPos);
+  }
+
+  getNoticeBanner(): string | null {
+    return this.lastSplitDeltaText;
+  }
+
+  getCurrentTargetSpot(): { pos: [number, number, number]; label: string } | null {
+    const cp = this.getCurrentCheckpointSpec();
+    if (cp) return { pos: cp.position, label: cp.label };
+    const dest = this.getCurrentDestination();
+    if (dest) return { pos: [dest.x, dest.y, dest.z], label: dest.label };
+    return null;
+  }
+
+  isPlayerInDeliveryZone(pos: { x: number; y: number; z: number }): boolean {
+    const dest = this.getCurrentDestination();
+    if (!dest) return false;
+    const dx = pos.x - dest.x;
+    const dz = pos.z - dest.z;
+    return dx * dx + dz * dz <= 12 * 12;
+  }
+
+  tryDeliverCarried(
+    pkg?: { hp: number; maxHp: number } | { x: number; y: number; z: number } | null
+  ): boolean {
+    if (!this.activeMission) return false;
+    const hp = pkg && 'hp' in pkg ? pkg.hp : 100;
+    const maxHp = pkg && 'maxHp' in pkg ? pkg.maxHp : 100;
+    const res = this.handleArrivalAtDestination(true, hp, maxHp);
+    if (res.result) {
+      this.onResult?.(res.result);
+      return true;
+    }
+    return false;
+  }
+
+  clear(): void {
+    this.activeMission = null;
+    this.activeCourse = null;
+    this.stage = 'idle';
+    this.elapsedSec = 0;
+    this.timeRemainingSec = 0;
+    this.checkpointIndex = 0;
+    this.hitBonusGateIds.clear();
+    this.detourPending = false;
+    this.redirected = false;
+    this.majorImpacts = 0;
+    this.finalStretchTriggered = false;
+    this.lastSplitDeltaText = null;
+    this.splitBannerTimer = 0;
+    this.sectorSplitsSec = [];
+    this.activePackageId = null;
+    this.bestCombo = 1;
   }
 }

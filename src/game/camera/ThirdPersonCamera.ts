@@ -1,109 +1,129 @@
 import * as THREE from 'three';
 import { CollisionGroup, packCollisionGroups } from '../physics/CollisionGroups';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
-import { clamp, damp } from '../../utils/math';
 
 const CAMERA_RAY_GROUPS = packCollisionGroups(0xffff, CollisionGroup.WORLD_STATIC);
 
-export interface CameraTarget {
-  x: number;
-  y: number;
-  z: number;
-  speed: number;
-  mode: 'walking' | 'driving';
+function dampFactor(lambda: number, dt: number): number {
+  return 1 - Math.exp(-lambda * Math.max(0, dt));
 }
 
 export class ThirdPersonCamera {
-  private yaw = 0;
-  private pitch = 0.34;
-  private currentDistance = 6.2;
-  private shakeTime = 0;
-  private shakeStrength = 0;
+  readonly camera: THREE.PerspectiveCamera;
+  private readonly currentPos = new THREE.Vector3(0, 6, 12);
+  private readonly currentLook = new THREE.Vector3(0, 1.2, 0);
+  private orbitYawOffset = 0;
+  private orbitPitch = 0.24;
+  private smoothDistance = 8.4;
+  private shakeIntensity = 0;
+  private currentFov = 62;
+  private lastTargetYaw = 0;
 
-  private readonly smoothPivot = new THREE.Vector3();
-  private readonly desiredCamPos = new THREE.Vector3();
-  private readonly rayOrigin = { x: 0, y: 0, z: 0 };
-  private readonly rayDir = { x: 0, y: 0, z: 0 };
-  private initialized = false;
-
-  addLookDelta(dx: number, dy: number): void {
-    this.yaw -= dx * 0.0045;
-    this.pitch = clamp(this.pitch + dy * 0.0038, 0.08, 1.15);
+  constructor(aspect = 16 / 9) {
+    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.2, 520);
+    this.camera.position.copy(this.currentPos);
   }
 
-  triggerShake(strength: number, duration = 0.25): void {
-    this.shakeStrength = Math.max(this.shakeStrength, strength);
-    this.shakeTime = Math.max(this.shakeTime, duration);
+  setAspect(aspect: number): void {
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
   }
 
   getYaw(): number {
-    return this.yaw;
+    return this.lastTargetYaw + this.orbitYawOffset;
+  }
+
+  addLookDelta(dx: number, dy: number): void {
+    this.orbitYawOffset -= dx * 0.0045;
+    this.orbitPitch = Math.max(0.06, Math.min(0.68, this.orbitPitch + dy * 0.0035));
+  }
+
+  triggerShake(intensity: number): void {
+    this.shakeIntensity = Math.min(0.55, Math.max(this.shakeIntensity, intensity));
   }
 
   update(
-    camera: THREE.PerspectiveCamera,
-    physics: PhysicsWorld,
-    target: CameraTarget,
-    dt: number
+    dt: number,
+    targetPos: THREE.Vector3,
+    targetYaw: number,
+    mode: 'on_foot' | 'driving',
+    speedKmh = 0,
+    physics?: PhysicsWorld,
+    boosting = false
   ): void {
-    const pivotHeight = target.mode === 'driving' ? 1.85 : 1.45;
-    const targetPivotX = target.x;
-    const targetPivotY = target.y + pivotHeight;
-    const targetPivotZ = target.z;
+    this.lastTargetYaw = targetYaw;
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    const desiredBaseDist = mode === 'driving' ? 8.2 + Math.min(2.4, speedKmh / 55) : 5.2;
+    const heightOffset = mode === 'driving' ? 2.85 : 1.95;
 
-    if (!this.initialized) {
-      this.smoothPivot.set(targetPivotX, targetPivotY, targetPivotZ);
-      this.initialized = true;
-    } else {
-      const followRate = target.mode === 'driving' ? 12 : 16;
-      this.smoothPivot.x = damp(this.smoothPivot.x, targetPivotX, followRate, dt);
-      this.smoothPivot.y = damp(this.smoothPivot.y, targetPivotY, followRate, dt);
-      this.smoothPivot.z = damp(this.smoothPivot.z, targetPivotZ, followRate, dt);
+    if (mode === 'driving') {
+      this.orbitYawOffset *= Math.exp(-2.8 * safeDt);
     }
 
-    const baseDist =
-      target.mode === 'driving'
-        ? 8.5 + clamp(target.speed * 0.14, 0, 3.2)
-        : 5.8;
+    const totalYaw = targetYaw + Math.PI + this.orbitYawOffset;
+    const horizDist = Math.cos(this.orbitPitch) * desiredBaseDist;
+    const vertDist = Math.sin(this.orbitPitch) * desiredBaseDist + heightOffset;
 
-    const horizDist = Math.cos(this.pitch) * baseDist;
-    const offsetX = Math.sin(this.yaw) * horizDist;
-    const offsetY = Math.sin(this.pitch) * baseDist;
-    const offsetZ = Math.cos(this.yaw) * horizDist;
-
-    const totalDist = Math.hypot(offsetX, offsetY, offsetZ);
-    this.rayOrigin.x = this.smoothPivot.x;
-    this.rayOrigin.y = this.smoothPivot.y;
-    this.rayOrigin.z = this.smoothPivot.z;
-    this.rayDir.x = offsetX / totalDist;
-    this.rayDir.y = offsetY / totalDist;
-    this.rayDir.z = offsetZ / totalDist;
-
-    const hitDist = physics.castWorldRay(
-      this.rayOrigin,
-      this.rayDir,
-      totalDist,
-      CAMERA_RAY_GROUPS
+    const pivot = new THREE.Vector3(targetPos.x, targetPos.y + (mode === 'driving' ? 1.45 : 1.25), targetPos.z);
+    const desiredCamPos = new THREE.Vector3(
+      pivot.x + Math.sin(totalYaw) * horizDist,
+      pivot.y + vertDist,
+      pivot.z + Math.cos(totalYaw) * horizDist
     );
 
-    const safeDist = hitDist !== null ? Math.max(1.4, hitDist - 0.45) : totalDist;
-    const distRate = safeDist < this.currentDistance ? 16 : 6;
-    this.currentDistance = damp(this.currentDistance, safeDist, distRate, dt);
-
-    const targetCamX = this.smoothPivot.x + this.rayDir.x * this.currentDistance;
-    const targetCamY = Math.max(0.5, this.smoothPivot.y + this.rayDir.y * this.currentDistance);
-    const targetCamZ = this.smoothPivot.z + this.rayDir.z * this.currentDistance;
-    this.desiredCamPos.set(targetCamX, targetCamY, targetCamZ);
-
-    if (this.shakeTime > 0) {
-      this.shakeTime = Math.max(0, this.shakeTime - dt);
-      const decay = this.shakeTime > 0 ? this.shakeStrength : 0;
-      this.desiredCamPos.x += (Math.random() - 0.5) * decay;
-      this.desiredCamPos.y += (Math.random() - 0.5) * decay;
-      if (this.shakeTime === 0) this.shakeStrength = 0;
+    const dir = desiredCamPos.clone().sub(pivot);
+    const fullDist = dir.length();
+    let clampedDist = fullDist;
+    if (fullDist > 0.5 && physics) {
+      dir.normalize();
+      const hit = physics.castWorldRay(
+        { x: pivot.x, y: pivot.y, z: pivot.z },
+        { x: dir.x, y: dir.y, z: dir.z },
+        fullDist,
+        CAMERA_RAY_GROUPS
+      );
+      if (hit !== null && hit < fullDist - 0.5) {
+        clampedDist = Math.max(2.6, hit - 0.45);
+      }
+    } else if (fullDist > 0.001) {
+      dir.normalize();
     }
 
-    camera.position.copy(this.desiredCamPos);
-    camera.lookAt(this.smoothPivot);
+    const pullInSpeed = clampedDist < this.smoothDistance ? 18 : 6.5;
+    this.smoothDistance += (clampedDist - this.smoothDistance) * dampFactor(pullInSpeed, safeDt);
+    const finalDesiredPos = pivot.clone().addScaledVector(dir, this.smoothDistance);
+
+    const posDamp = dampFactor(mode === 'driving' ? 14 : 12, safeDt);
+    const lookDamp = dampFactor(mode === 'driving' ? 18 : 15, safeDt);
+
+    this.currentPos.lerp(finalDesiredPos, posDamp);
+    const lookAhead = mode === 'driving' ? Math.min(4.2, speedKmh * 0.04) : 0.4;
+    const desiredLook = new THREE.Vector3(
+      targetPos.x + Math.sin(targetYaw) * lookAhead,
+      targetPos.y + (mode === 'driving' ? 1.35 : 1.25),
+      targetPos.z + Math.cos(targetYaw) * lookAhead
+    );
+    this.currentLook.lerp(desiredLook, lookDamp);
+
+    const targetFov =
+      mode === 'driving'
+        ? 62 + Math.min(10, (speedKmh / 105) * 8) + (boosting ? 5.5 : 0)
+        : 60;
+    if (Math.abs(targetFov - this.currentFov) > 0.04) {
+      this.currentFov += (targetFov - this.currentFov) * dampFactor(7.5, safeDt);
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.camera.position.copy(this.currentPos);
+    if (this.shakeIntensity > 0.004) {
+      this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity;
+      this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity * 0.8;
+      this.shakeIntensity *= Math.exp(-10 * safeDt);
+    } else {
+      this.shakeIntensity = 0;
+    }
+
+    this.camera.lookAt(this.currentLook);
   }
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getMissionById, MISSIONS } from '../../data/missions';
+import { MISSIONS } from '../../data/missions';
 import { getDistrictNameAt, PLAYER_SPAWN, VAN_SPAWN } from '../../data/townLayout';
 import {
   computePlayerModifiers,
@@ -110,10 +110,11 @@ export class GameEngine {
     this.player = new PlayerController(this.physics, this.renderer.scene, PLAYER_SPAWN);
     this.van = new VanVehicle(
       this.physics,
-      this.renderer.scene,
-      { ...VAN_SPAWN, rotY: Math.PI },
+      [VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z],
       this.vanStats
     );
+    this.renderer.scene.add(this.van.mesh.root);
+    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
     this.cargoBay = new CargoBay(this.van);
     this.npcs = new NpcManager(this.renderer.scene);
     this.comedyEvents = new ComedyEventManager(this.physics, this.renderer.scene);
@@ -132,7 +133,7 @@ export class GameEngine {
         const t = pkg.rigidBody.translation();
         this.particles.emitBurst(t, ['#F5B942', '#F16B59', '#FFFFFF'], 8, 3.8);
         if (damage >= 10) {
-          this.cameraCtrl.triggerShake(0.24, 0.22);
+          this.cameraCtrl.triggerShake(0.24);
           const pos = this.van.getPosition(this.vanPosScratch);
           this.npcs.triggerCrashReaction(pos);
         }
@@ -143,12 +144,13 @@ export class GameEngine {
     this.markers = new WorldMarkers(this.renderer.scene);
     this.missions = new MissionManager(this.packages, this.markers);
 
-    this.missions.onResult((result) => {
+    this.missions.onResult = (result) => {
+      this.sound.setFinalStretchMusic(false);
       this.lastResult = result;
       this.npcs.setMissionCustomer(null);
       if (result.completed) {
         this.sound.playDeliverySuccess();
-        this.sound.playNpcChirp(true);
+        this.sound.playNpcChirp();
         const pPos = this.player.getPosition(this.playerPosScratch);
         this.particles.emitBurst(pPos, ['#50C878', '#F5B942', '#4E9ED8'], 18, 5.2);
         this.profile.money += result.moneyEarned;
@@ -171,13 +173,13 @@ export class GameEngine {
         }
       } else {
         this.sound.playDeliveryFailure();
-        this.sound.playNpcChirp(false);
+        this.sound.playNpcChirp();
         this.profile.reputation = Math.max(0, this.profile.reputation + result.reputationEarned);
       }
       this.hasSavedGame = true;
       void this.persistProfile();
       this.setScreen('results');
-    });
+    };
 
     this.input.onPause(() => {
       if (this.screen === 'playing') {
@@ -210,7 +212,7 @@ export class GameEngine {
   }
 
   private updateBestRating(missionId: string, rating: DeliveryRating): void {
-    const order: Record<DeliveryRating, number> = { S: 5, A: 4, B: 3, C: 2, F: 1 };
+    const order: Record<DeliveryRating, number> = { S: 6, A: 5, B: 4, C: 3, D: 2, F: 1 };
     const prev = this.profile.bestRatings[missionId];
     if (!prev || order[rating] > order[prev]) {
       this.profile.bestRatings[missionId] = rating;
@@ -268,8 +270,10 @@ export class GameEngine {
     this.lastResult = null;
     this.player.setActive(true);
     this.player.teleport(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z);
-    this.van.resetTo(VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z, Math.PI);
+    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
     this.packages.clearAll();
+    this.comedyEvents.resetRunState();
+    this.sound.setFinalStretchMusic(false);
     this.npcs.setMissionCustomer(null);
     this.dropHoldSec = 0;
     this.wasDropHeld = false;
@@ -282,8 +286,10 @@ export class GameEngine {
     this.mode = 'walking';
     this.player.setActive(true);
     this.player.teleport(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z);
-    this.van.resetTo(VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z, Math.PI);
+    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
     this.packages.clearAll();
+    this.comedyEvents.resetRunState();
+    this.sound.setFinalStretchMusic(false);
     this.npcs.setMissionCustomer(null);
     this.setScreen('playing');
   }
@@ -312,21 +318,33 @@ export class GameEngine {
     this.sound.unlock();
     this.sound.playUiClick();
     this.lastPlayedMissionId = missionId;
-    const mods = computePlayerModifiers(this.profile.upgrades);
-    this.missions.startMission(missionId, mods.hasScanner);
-    const def = getMissionById(missionId);
-    if (def) {
-      this.npcs.setMissionCustomer(def.destinationId, def.customerPersonality);
+    this.comedyEvents.resetRunState();
+    this.sound.setFinalStretchMusic(false);
+    const started = this.missions.startMission(missionId);
+    if (started) {
+      this.packages.clearAll();
+      this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
+      const pkg = this.packages.spawnPackage(
+        started.mission.packageType,
+        {
+          x: VAN_SPAWN.x,
+          y: VAN_SPAWN.y + 0.85,
+          z: VAN_SPAWN.z - 0.8,
+        },
+        started.mission.id
+      );
+      pkg.state = 'loaded';
+      this.missions.setActivePackageId(pkg.id);
+      this.mode = 'driving';
+      this.player.setActive(false);
+      this.npcs.setMissionCustomer(started.destination.id, started.mission.customerPersonality);
     }
     this.setScreen('playing');
     this.publishHud();
   }
 
   retryLastMission(): void {
-    this.mode = 'walking';
-    this.player.setActive(true);
-    this.player.teleport(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z);
-    this.van.resetTo(VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z, Math.PI);
+    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
     this.acceptMission(this.lastPlayedMissionId);
   }
 
@@ -539,12 +557,34 @@ export class GameEngine {
           });
           this.van.step(FIXED_DT, null);
         } else {
-          this.van.step(FIXED_DT, {
-            throttle: inputState.moveY,
-            steer: inputState.moveX,
-            handbrake: inputState.handbrake,
-            horn: inputState.hornHeld,
-          });
+          const effects = this.comedyEvents.getActiveEffects();
+          if (inputState.hornHeld) {
+            this.comedyEvents.onHornPressed(this.van);
+          }
+          this.van.step(
+            FIXED_DT,
+            {
+              throttle: inputState.moveY,
+              steer: inputState.moveX,
+              handbrake: inputState.handbrake,
+              boost: inputState.sprint,
+              drift: inputState.handbrake,
+              horn: inputState.hornHeld,
+            },
+            {
+              speedMultiplier: effects.speedMultiplier,
+              steeringWobble: effects.steeringWobble,
+              onWallHit: (impactSpeed) => {
+                this.sound.playCollision(Math.min(1, impactSpeed / 22));
+                this.cameraCtrl.triggerShake(0.28);
+                this.missions.recordMajorImpact();
+              },
+              onHardLanding: (impactSpeed) => {
+                this.sound.playCollision(Math.min(1, impactSpeed / 24));
+                this.cameraCtrl.triggerShake(0.22);
+              },
+            }
+          );
         }
         inputState.jumpPressed = false;
         physicsMs += this.physics.step();
@@ -566,12 +606,53 @@ export class GameEngine {
           ? this.van.getInterpolatedPosition(this.vanPosScratch)
           : this.player.getInterpolatedPosition(this.playerPosScratch);
 
-      const prevTarget = this.missions.getCurrentTargetSpot()?.id ?? null;
-      this.missions.step(rawDt, activeFocus);
-      const nextTarget = this.missions.getCurrentTargetSpot()?.id ?? null;
-      if (nextTarget && nextTarget !== prevTarget && this.missions.getStage() === 'to_destination') {
+      const activePkgId = this.missions.getActivePackageId();
+      const activePkg =
+        this.packages.getAllPackages().find((p) => p.id === activePkgId) ??
+        this.packages.getAllPackages()[0];
+      const pkgHp = activePkg ? activePkg.hp : 100;
+      const pkgMaxHp = activePkg ? activePkg.maxHp : 100;
+
+      const prevTarget = this.missions.getCurrentTargetSpot()?.label ?? null;
+      const missionEvents = this.missions.step(
+        rawDt,
+        [activeFocus.x, activeFocus.y, activeFocus.z],
+        pkgHp,
+        pkgMaxHp
+      );
+      if (missionEvents.checkpointReached) this.sound.playCheckpoint();
+      if (missionEvents.bonusGateReached) {
+        this.sound.playBonusGate();
+        this.van.addBoost(15);
+      }
+      if (missionEvents.finalStretchEntered) this.sound.setFinalStretchMusic(true);
+      if (missionEvents.timedOut) {
+        this.missions.onResult?.(missionEvents.timedOut);
+      } else if (activePkg && activePkg.hp <= 0) {
+        const dnf = this.missions.failByDestroyed(activePkg.maxHp);
+        if (dnf) this.missions.onResult?.(dnf);
+      } else if (
+        this.missions.isReadyForFinishGate() &&
+        this.missions.isPlayerInDeliveryZone(activeFocus)
+      ) {
+        const res = this.missions.handleArrivalAtDestination(true, pkgHp, pkgMaxHp);
+        if (res.result) this.missions.onResult?.(res.result);
+      }
+
+      const targetSpot = this.missions.getCurrentTargetSpot();
+      this.markers.setTarget(
+        targetSpot ? { x: targetSpot.pos[0], y: targetSpot.pos[1], z: targetSpot.pos[2] } : null
+      );
+      const nextBonus = this.missions.getNextBonusGate();
+      this.markers.setBonusTarget(
+        nextBonus
+          ? { x: nextBonus.position[0], y: nextBonus.position[1], z: nextBonus.position[2] }
+          : null
+      );
+
+      if (targetSpot && targetSpot.label !== prevTarget && this.missions.getStage() === 'to_destination') {
         const def = this.missions.getActiveMission();
-        if (def) this.npcs.setMissionCustomer(nextTarget, def.customerPersonality);
+        if (def) this.npcs.setMissionCustomer(def.destinationId, def.customerPersonality);
       }
 
       this.markers.update(rawDt);
@@ -600,9 +681,27 @@ export class GameEngine {
         this.mode === 'driving',
         this.van,
         this.packages,
-        this.npcs
+        this.npcs,
+        {
+          onMemeStop: (stop) => {
+            this.sound.playMemeCue(stop.type);
+            if (stop.timeBonusSec > 0) {
+              this.missions.addBonusTime(stop.timeBonusSec, `+${stop.timeBonusSec}s PETROL`);
+            }
+          },
+          onComboEvent: (combo) => {
+            this.sound.playComboUp(combo);
+            this.missions.recordCombo(combo);
+          },
+          onObstacleHit: (damage) => {
+            if (activePkg) {
+              activePkg.hp = Math.max(0, activePkg.hp - damage);
+            }
+            this.sound.playFragileHit();
+          },
+        }
       );
-      this.sound.updateEngine(this.mode === 'driving', this.van.getSpeedMs());
+      this.sound.updateEngine(this.mode === 'driving', this.van.getSpeedKmh(), this.van.isBoosting());
     } else {
       this.input.consumeState();
       this.accumulator = 0;
@@ -616,16 +715,13 @@ export class GameEngine {
         : this.player.getInterpolatedPosition(this.playerPosScratch);
 
     this.cameraCtrl.update(
-      this.renderer.camera,
+      rawDt,
+      focusPos,
+      this.mode === 'driving' ? this.van.getHeadingYaw() : this.cameraCtrl.getYaw(),
+      this.mode === 'driving' ? 'driving' : 'on_foot',
+      this.van.getSpeedKmh(),
       this.physics,
-      {
-        x: focusPos.x,
-        y: focusPos.y,
-        z: focusPos.z,
-        speed: this.mode === 'driving' ? Math.abs(this.van.getSpeedMs()) : this.player.getSpeed(),
-        mode: this.mode,
-      },
-      rawDt
+      this.van.isBoosting()
     );
 
     this.chunkStreamer.update(focusPos.x, focusPos.z);
@@ -690,10 +786,20 @@ export class GameEngine {
           ? clamp((this.dropHoldSec - 0.25) / 0.85, 0, 1)
           : 0,
       cargoCount,
-      mission: this.missions.getHudState(focusPos),
+      mission: this.missions.getHudState(
+        carried ? carried.hp : 100,
+        carried ? carried.maxHp : 100,
+        carried ? carried.spec.name : 'Cargo',
+        [focusPos.x, focusPos.y, focusPos.z]
+      ),
       missionNotice: this.missions.getNoticeBanner(),
       npcReaction: this.npcs.getReactionBanner(),
       comedyBanner: this.comedyEvents.getEventBanner(),
+      boostMeter: Math.round(this.van.getBoostMeter()),
+      isBoosting: this.van.isBoosting(),
+      isDrifting: this.van.isDrifting(),
+      combo: this.comedyEvents.getCombo(),
+      activeMemeStopBanner: this.comedyEvents.getActiveMemeStopBanner(),
       lastResult: this.lastResult,
       unlockedMissionIds: this.profile.unlockedMissionIds,
       completedMissionIds: this.profile.completedMissionIds,
@@ -736,7 +842,8 @@ export class GameEngine {
     this.npcs.dispose();
     this.markers.dispose(this.renderer.scene);
     this.packages.dispose();
-    this.van.dispose(this.renderer.scene);
+    this.renderer.scene.remove(this.van.mesh.root);
+    this.van.dispose();
     this.player.dispose(this.renderer.scene);
     this.worldBuild.dispose();
     this.chunkStreamer.dispose();

@@ -49,6 +49,11 @@ export interface HudSnapshot {
   missionNotice: string | null;
   npcReaction: string | null;
   comedyBanner: string | null;
+  boostMeter?: number;
+  isBoosting?: boolean;
+  isDrifting?: boolean;
+  combo?: number;
+  activeMemeStopBanner?: string | null;
   lastResult: DeliveryResult | null;
   unlockedMissionIds: string[];
   completedMissionIds: string[];

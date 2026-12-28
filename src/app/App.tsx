@@ -70,14 +70,55 @@ export const App: React.FC = () => {
               {hud.mission ? (
                 <>
                   <div className="hud-value" data-testid="hud-mission-title">
-                    {hud.mission.title} · {hud.mission.timeRemainingSec}s
+                    {hud.mission.title} ·{' '}
+                    <span
+                      data-testid="hud-timer"
+                      style={{ color: hud.mission.finalStretch ? '#F87171' : 'inherit' }}
+                    >
+                      {hud.mission.timeRemainingSec.toFixed(1)}s
+                    </span>
+                    {hud.combo && hud.combo > 1 ? (
+                      <span style={{ marginLeft: 8, color: '#FACC15' }} data-testid="hud-combo">
+                        x{hud.combo}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="hud-sub" data-testid="hud-mission-obj">
-                    {hud.mission.objectiveText} ({hud.mission.distanceMeters}m)
+                    {hud.mission.objectiveText} ({hud.mission.distanceMeters}m) · CP{' '}
+                    {hud.mission.checkpointIndex}/{hud.mission.totalCheckpoints}
                   </div>
                   <div className="hud-sub">
-                    Package HP: {hud.mission.packageConditionPct}% · Cargo: {hud.cargoCount}
+                    Package HP: {hud.mission.packageConditionPct}% · {hud.speedKmh} km/h
                   </div>
+                  <div
+                    style={{
+                      marginTop: 5,
+                      height: 5,
+                      borderRadius: 4,
+                      background: 'rgba(255,255,255,0.16)',
+                      overflow: 'hidden',
+                    }}
+                    aria-label="Boost meter"
+                  >
+                    <div
+                      data-testid="hud-boost-bar"
+                      style={{
+                        width: `${hud.boostMeter ?? 0}%`,
+                        height: '100%',
+                        background: hud.isBoosting ? '#38BDF8' : '#F59E0B',
+                        transition: 'width 80ms linear',
+                      }}
+                    />
+                  </div>
+                  {hud.activeMemeStopBanner && (
+                    <div
+                      className="hud-sub"
+                      data-testid="hud-meme-banner"
+                      style={{ color: '#FDE047', fontWeight: 700, marginTop: 4 }}
+                    >
+                      {hud.activeMemeStopBanner}
+                    </div>
+                  )}
                 </>
               ) : (
                 <>

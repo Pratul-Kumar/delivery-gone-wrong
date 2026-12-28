@@ -24,8 +24,8 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({
       <div className="menu-panel">
         <div className="result-header">
           <div>
-            <div className="hud-title">
-              {result.completed ? 'DELIVERY COMPLETE' : 'DELIVERY DISASTER'}
+            <div className="hud-title" data-testid="result-status-label">
+              {result.completed ? 'DELIVERY COMPLETE' : (result.dnfReason ?? 'DELIVERY DISASTER (DNF)')}
             </div>
             <h2 className="game-logo" style={{ fontSize: 22, marginTop: 4 }}>
               {result.missionTitle}

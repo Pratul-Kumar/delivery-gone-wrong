@@ -21,13 +21,7 @@ test('Phase 5: NPCs, traffic, horn reactions, and Web Audio unlock without error
   await page.getByTestId('play-button').click();
   await page.getByTestId('accept-mission-m1').isVisible().catch(() => false);
   await page.getByTestId('quick-accept-m1').click();
-
-  // Walk to van and enter
-  await page.keyboard.down('KeyD');
-  await page.waitForTimeout(800);
-  await page.keyboard.up('KeyD');
-  await page.keyboard.press('KeyE');
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(250);
 
   // Drive onto Main Ave and honk near pedestrians
   await page.keyboard.down('KeyW');

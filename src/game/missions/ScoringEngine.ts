@@ -1,7 +1,6 @@
 import type { MissionDef } from '../../data/missions';
-import { clamp } from '../../utils/math';
 
-export type DeliveryRating = 'S' | 'A' | 'B' | 'C' | 'F';
+export type DeliveryRating = 'S' | 'A' | 'B' | 'C' | 'D' | 'F';
 
 export interface DeliveryScoreInput {
   mission: MissionDef;
@@ -11,6 +10,8 @@ export interface DeliveryScoreInput {
   hpRemaining: number;
   maxHp: number;
   majorImpacts: number;
+  bestCombo?: number;
+  sectorSplitsSec?: number[];
 }
 
 export interface DeliveryResult {
@@ -25,109 +26,131 @@ export interface DeliveryResult {
   conditionPercent: number;
   specialMet: boolean;
   caption: string;
+  dnfReason?: string;
+  bestCombo?: number;
+  sectorSplitsSec?: number[];
+}
+
+export function scoreToRating(score: number): DeliveryRating {
+  if (score >= 92) return 'S';
+  if (score >= 80) return 'A';
+  if (score >= 66) return 'B';
+  if (score >= 50) return 'C';
+  if (score >= 30) return 'D';
+  return 'F';
 }
 
 export function evaluateDelivery(input: DeliveryScoreInput): DeliveryResult {
-  const conditionPercent = Math.round(
-    clamp((input.hpRemaining / Math.max(1, input.maxHp)) * 100, 0, 100)
-  );
+  const {
+    mission,
+    completed,
+    failureReason,
+    timeTakenSec,
+    hpRemaining,
+    maxHp,
+    majorImpacts,
+    bestCombo = 1,
+    sectorSplitsSec = [],
+  } = input;
 
-  if (!input.completed || input.hpRemaining <= 0) {
+  const conditionRatio = maxHp > 0 ? Math.max(0, Math.min(1, hpRemaining / maxHp)) : 0;
+  const conditionPercent = Math.round(conditionRatio * 100);
+
+  if (!completed) {
+    const dnfReason =
+      failureReason === 'timeout'
+        ? 'TIME EXPIRED (DNF)'
+        : failureReason === 'destroyed'
+          ? 'CARGO DESTROYED (DNF)'
+          : 'RUN ABANDONED (DNF)';
+
     const caption =
-      input.failureReason === 'timeout'
-        ? 'Too slow! The customer ordered a replacement by carrier pigeon.'
-        : input.failureReason === 'destroyed'
-        ? 'Package pulverized! Oops Express insurance just burst into flames.'
-        : 'Mission abandoned. The van is hiding behind a bush in shame.';
+      failureReason === 'timeout'
+        ? 'DNF: The clock hit 00:00 before crossing the finish gate.'
+        : failureReason === 'destroyed'
+          ? 'DNF: The parcel disintegrated on the streets of Oopsville.'
+          : 'DNF: You abandoned the time-attack run.';
+
     return {
-      missionId: input.mission.id,
-      missionTitle: input.mission.title,
+      missionId: mission.id,
+      missionTitle: mission.title,
       completed: false,
-      score: Math.min(25, Math.round(conditionPercent * 0.25)),
+      score: 0,
       rating: 'F',
       moneyEarned: 0,
-      reputationEarned: -2,
-      timeTakenSec: Number(input.timeTakenSec.toFixed(1)),
+      reputationEarned: 0,
+      timeTakenSec,
       conditionPercent,
       specialMet: false,
       caption,
+      dnfReason,
+      bestCombo,
+      sectorSplitsSec,
     };
   }
 
-  const timeRemaining = Math.max(0, input.mission.timeLimitSec - input.timeTakenSec);
-  const timeRatio = clamp(timeRemaining / Math.max(1, input.mission.timeLimitSec), 0, 1);
+  // Time score: 100 if <= 55% of timeLimitSec, scales down to 35 at 90% timeLimitSec
+  const par = Math.max(10, mission.timeLimitSec * 0.72);
+  const timeRatio = timeTakenSec / par;
+  let timeScore = 100;
+  if (timeRatio > 0.75) {
+    timeScore = Math.max(15, 100 - (timeRatio - 0.75) * 140);
+  }
 
+  // Condition score: 0..100
+  const conditionScore = conditionRatio * 100;
+
+  // Special constraint
   let specialMet = true;
-  if (input.mission.minHpPercent !== undefined && conditionPercent < input.mission.minHpPercent) {
+  if (mission.specialConditionText.toLowerCase().includes('impact') && majorImpacts > 0) {
     specialMet = false;
   }
-  if (input.mission.maxMajorImpacts !== undefined && input.majorImpacts > input.mission.maxMajorImpacts) {
-    specialMet = false;
-  }
-  if (input.mission.id === 'm5' && timeRemaining <= 20) {
+  if (conditionPercent < 40) {
     specialMet = false;
   }
 
-  const completionPts = 40;
-  const conditionPts = (conditionPercent / 100) * 35;
-  const timePts = timeRatio * 15;
-  const specialPts = specialMet ? 10 : 0;
-
-  const score = Math.round(clamp(completionPts + conditionPts + timePts + specialPts, 0, 100));
+  const comboBonus = Math.min(8, Math.max(0, (bestCombo - 1) * 2));
+  const rawScore = timeScore * 0.42 + conditionScore * 0.5 + (specialMet ? 8 : -10) + comboBonus;
+  const score = Math.round(Math.max(0, Math.min(100, rawScore)));
   const rating = scoreToRating(score);
 
-  const rewardMultiplier =
-    rating === 'S'
-      ? 1.35
-      : rating === 'A'
-      ? 1.15
-      : rating === 'B'
-      ? 1.0
-      : rating === 'C'
-      ? 0.75
-      : 0.4;
+  const ratingMultipliers: Record<DeliveryRating, number> = {
+    S: 1.4,
+    A: 1.15,
+    B: 1.0,
+    C: 0.78,
+    D: 0.52,
+    F: 0.25,
+  };
 
-  const moneyEarned = Math.round(input.mission.rewardCoins * rewardMultiplier);
-  const reputationEarned =
-    rating === 'S' ? 15 : rating === 'A' ? 10 : rating === 'B' ? 6 : rating === 'C' ? 3 : 1;
+  const moneyEarned = Math.round(mission.rewardCoins * ratingMultipliers[rating]);
+  const reputationEarned = Math.max(
+    4,
+    Math.round((score / 100) * 35 + (rating === 'S' ? 12 : 0))
+  );
+
+  const captions: Record<DeliveryRating, string> = {
+    S: 'Legendary courier pace! Customers are cheering from the sidewalk.',
+    A: 'Rapid, clean, and mostly upright. Management is impressed.',
+    B: 'Solid time-attack run. Only a few questionable cornering moments.',
+    C: 'Delivered in one piece-ish. The box has character now.',
+    D: 'Technically delivered. The customer is calling their lawyer.',
+    F: 'Barely crossed the line. Looks like it fell off a cliff twice.',
+  };
 
   return {
-    missionId: input.mission.id,
-    missionTitle: input.mission.title,
+    missionId: mission.id,
+    missionTitle: mission.title,
     completed: true,
     score,
     rating,
     moneyEarned,
     reputationEarned,
-    timeTakenSec: Number(input.timeTakenSec.toFixed(1)),
+    timeTakenSec,
     conditionPercent,
     specialMet,
-    caption: pickFunnyCaption(rating, conditionPercent),
+    caption: captions[rating],
+    bestCombo,
+    sectorSplitsSec,
   };
-}
-
-export function scoreToRating(score: number): DeliveryRating {
-  if (score >= 95) return 'S';
-  if (score >= 85) return 'A';
-  if (score >= 70) return 'B';
-  if (score >= 50) return 'C';
-  return 'F';
-}
-
-function pickFunnyCaption(rating: DeliveryRating, conditionPercent: number): string {
-  if (rating === 'S') {
-    return 'Suspiciously flawless! Are you sure you work for Oops Express?';
-  }
-  if (rating === 'A') {
-    return 'Customer actually smiled! Management is confused and impressed.';
-  }
-  if (rating === 'B') {
-    return conditionPercent < 80
-      ? 'Only slightly rattled. Nothing duct tape cannot explain away.'
-      : 'Solid delivery! Only two mailboxes questioned your driving.';
-  }
-  if (rating === 'C') {
-    return 'It arrived in roughly one piece. Technically a victory!';
-  }
-  return 'Absolute disaster—yet somehow inside the drop zone!';
 }

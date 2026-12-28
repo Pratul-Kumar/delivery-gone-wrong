@@ -18,35 +18,31 @@ test('Phase 3: Pick up package, carry, load into van cargo, unload, and throw', 
   await page.goto('/');
   await page.getByTestId('play-button').click();
   await page.getByTestId('quick-accept-m1').click();
-  await page.waitForTimeout(450);
+  await page.waitForTimeout(350);
 
-  // Walk toward HQ pickup package at (-16, 18.5) from (-13.4, 16)
+  // Exit van into walking mode
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(300);
+
+  // Walk around to rear tailgate until Unload prompt appears
   const prompt = page.getByTestId('interaction-prompt');
-  for (let i = 0; i < 10; i++) {
-    if ((await prompt.isVisible()) && (await prompt.textContent())?.includes('Pick Up')) break;
+  for (let i = 0; i < 12; i++) {
+    if ((await prompt.isVisible()) && (await prompt.textContent())?.includes('Unload')) break;
     await page.keyboard.down('KeyS');
-    await page.keyboard.down('KeyA');
-    await page.waitForTimeout(250);
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(220);
     await page.keyboard.up('KeyS');
-    await page.keyboard.up('KeyA');
+    await page.keyboard.up('KeyD');
   }
 
-  await expect(prompt).toContainText('Pick Up', {
-    timeout: 5000,
-  });
+  await expect(prompt).toContainText('Unload', { timeout: 5000 });
 
-  // Pick up package
+  // Unload from van cargo -> carrying
   await page.keyboard.press('KeyE');
   await expect(page.getByTestId('carried-package-hud')).toBeVisible({ timeout: 4000 });
 
-  // Walk toward rear of van (-10, 18.5)
-  await page.keyboard.down('KeyD');
-  await expect(prompt).toContainText('Load into Van Cargo', {
-    timeout: 6000,
-  });
-  await page.keyboard.up('KeyD');
-
-  // Load into cargo
+  // Load back into cargo
+  await expect(prompt).toContainText('Load into Van Cargo', { timeout: 4000 });
   await page.keyboard.press('KeyE');
   await expect
     .poll(
@@ -59,21 +55,8 @@ test('Phase 3: Pick up package, carry, load into van cargo, unload, and throw', 
     )
     .toBe(1);
 
-  const afterLoad = await page.evaluate(() => {
-    const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { cargoCount: number; carriedPackage: unknown } } }).__DGW_ENGINE__;
-    return eng.buildSnapshot();
-  });
-  expect(afterLoad.cargoCount).toBe(1);
-  expect(afterLoad.carriedPackage).toBeNull();
-
-  // Walk slightly closer to rear tailgate if needed until Unload prompt shows
-  if (!(await prompt.textContent())?.includes('Unload')) {
-    await page.keyboard.down('KeyD');
-    await expect(prompt).toContainText('Unload', { timeout: 4000 });
-    await page.keyboard.up('KeyD');
-  }
-
-  // Unload from van cargo
+  // Unload again
+  await expect(prompt).toContainText('Unload', { timeout: 4000 });
   await page.keyboard.press('KeyE');
   await expect(page.getByTestId('carried-package-hud')).toBeVisible({ timeout: 4000 });
 

@@ -1,15 +1,17 @@
-import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { clamp } from '../../utils/math';
-import { VEHICLE_COLLISION_GROUPS, WORLD_STATIC_GROUPS } from '../physics/CollisionGroups';
-import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import type RAPIER from '@dimforge/rapier3d-compat';
+import { PhysicsWorld } from '../physics/PhysicsWorld';
+import { CollisionGroup, packCollisionGroups, VEHICLE_COLLISION_GROUPS } from '../physics/CollisionGroups';
 import { VanMesh } from './VanMesh';
 
 export interface VanDriveInput {
-  throttle: number; // -1..+1 (W=+1, S=-1)
-  steer: number; // -1..+1 (A=-1, D=+1)
-  handbrake: boolean;
-  horn: boolean;
+  throttle: number;
+  steer: number;
+  brake?: boolean;
+  handbrake?: boolean;
+  boost?: boolean;
+  drift?: boolean;
+  horn?: boolean;
 }
 
 export interface VanStats {
@@ -22,360 +24,449 @@ export interface VanStats {
 }
 
 export const DEFAULT_VAN_STATS: VanStats = {
-  engineForce: 56,
-  maxSpeedMs: 24,
-  brakeForce: 2.4,
-  sideFriction: 4.0,
-  suspensionStiffness: 46,
+  engineForce: 1850,
+  maxSpeedMs: 27,
+  brakeForce: 52,
+  sideFriction: 5.0,
+  suspensionStiffness: 28,
   steerSpeedFactor: 1.0,
 };
 
-interface WheelConnection {
-  x: number;
-  y: number;
-  z: number;
-  steerable: boolean;
+export interface VanStepOptions {
+  speedMultiplier?: number;
+  steeringWobble?: number;
+  onWallHit?: (impactSpeed: number) => void;
+  onHardLanding?: (impactSpeed: number) => void;
 }
 
-const WHEEL_RADIUS = 0.38;
-const SUSPENSION_REST = 0.32;
-
-const WHEEL_LAYOUT: WheelConnection[] = [
-  { x: 0.92, y: 0.3, z: 1.45, steerable: true }, // Front-Left
-  { x: -0.92, y: 0.3, z: 1.45, steerable: true }, // Front-Right
-  { x: 0.92, y: 0.3, z: -1.35, steerable: false }, // Rear-Left
-  { x: -0.92, y: 0.3, z: -1.35, steerable: false }, // Rear-Right
+const WORLD_RAY_FILTER = packCollisionGroups(0xffff, CollisionGroup.WORLD_STATIC);
+const WHEEL_OFFSETS: ReadonlyArray<{ x: number; z: number; isFront: boolean }> = [
+  { x: -0.92, z: 1.46, isFront: true },
+  { x: 0.92, z: 1.46, isFront: true },
+  { x: -0.92, z: -1.36, isFront: false },
+  { x: 0.92, z: -1.36, isFront: false },
 ];
+const WHEEL_RADIUS = 0.38;
 
 export class VanVehicle {
-  readonly mesh: VanMesh;
+  readonly mesh = new VanMesh();
   readonly chassis: RAPIER.RigidBody;
-  readonly controller: RAPIER.DynamicRayCastVehicleController;
+  stats: VanStats;
 
   private readonly physics: PhysicsWorld;
-  private stats: VanStats;
-  private currentSteer = 0;
-  private hornPulseTimer = 0;
+  private readonly pos = new THREE.Vector3();
+  private readonly prevPos = new THREE.Vector3();
+  private readonly currPos = new THREE.Vector3();
+  private readonly prevQuat = new THREE.Quaternion();
+  private readonly currQuat = new THREE.Quaternion();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
-  private readonly scratchQuat = new THREE.Quaternion();
-  private readonly scratchUp = new THREE.Vector3();
-  private readonly scratchForward = new THREE.Vector3();
-  private readonly scratchPos = new THREE.Vector3();
+  private yaw = 0;
+  private pitch = 0;
+  private roll = 0;
+  private forwardSpeed = 0; // m/s
+  private lateralSpeed = 0; // m/s
+  private verticalVel = 0; // m/s
+  private grounded = true;
+  private steerAngle = 0;
+  private prevSteerAngle = 0;
+  private wheelSpin = 0;
+  private prevWheelSpin = 0;
+  private wheelRestY: [number, number, number, number] = [
+    WHEEL_RADIUS,
+    WHEEL_RADIUS,
+    WHEEL_RADIUS,
+    WHEEL_RADIUS,
+  ];
+  private prevWheelRestY: [number, number, number, number] = [
+    WHEEL_RADIUS,
+    WHEEL_RADIUS,
+    WHEEL_RADIUS,
+    WHEEL_RADIUS,
+  ];
 
-  private readonly prevPosition = new THREE.Vector3();
-  private readonly currPosition = new THREE.Vector3();
-  private readonly interpPosition = new THREE.Vector3();
-  private readonly prevRotation = new THREE.Quaternion();
-  private readonly currRotation = new THREE.Quaternion();
-  private readonly interpRotation = new THREE.Quaternion();
-  private readonly prevWheelSusp = [SUSPENSION_REST, SUSPENSION_REST, SUSPENSION_REST, SUSPENSION_REST];
-  private readonly currWheelSusp = [SUSPENSION_REST, SUSPENSION_REST, SUSPENSION_REST, SUSPENSION_REST];
-  private readonly prevWheelSteer = [0, 0, 0, 0];
-  private readonly currWheelSteer = [0, 0, 0, 0];
-  private readonly prevWheelSpin = [0, 0, 0, 0];
-  private readonly currWheelSpin = [0, 0, 0, 0];
+  private boostMeter = 55;
+  private boosting = false;
+  private drifting = false;
+  private driftChargeSec = 0;
+  private elapsedSec = 0;
 
-  constructor(
-    physics: PhysicsWorld,
-    scene: THREE.Scene,
-    spawn: { x: number; y: number; z: number; rotY?: number },
-    stats: VanStats = DEFAULT_VAN_STATS
-  ) {
+  constructor(physics: PhysicsWorld, spawnPos: [number, number, number], stats = DEFAULT_VAN_STATS) {
     this.physics = physics;
     this.stats = { ...stats };
-    this.mesh = new VanMesh();
-    scene.add(this.mesh.root);
 
-    const R = physics.rapier;
-    const rotY = spawn.rotY ?? Math.PI;
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
-
-    const bodyDesc = R.RigidBodyDesc.dynamic()
-      .setTranslation(spawn.x, spawn.y, spawn.z)
-      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
-      .setLinearDamping(0.18)
-      .setAngularDamping(0.55)
-      .setCcdEnabled(true);
-
+    const bodyDesc = physics.rapier.RigidBodyDesc.kinematicPositionBased()
+      .setTranslation(spawnPos[0], spawnPos[1], spawnPos[2]);
     this.chassis = physics.world.createRigidBody(bodyDesc);
 
-    // Compound colliders leaving cargo interior open for packages (balanced front/rear COM)
-    const addPart = (
-      tx: number,
-      ty: number,
-      tz: number,
-      hx: number,
-      hy: number,
-      hz: number,
-      density: number
-    ) => {
-      const col = R.ColliderDesc.cuboid(hx, hy, hz)
-        .setTranslation(tx, ty, tz)
-        .setDensity(density)
-        .setFriction(0.75)
-        .setRestitution(0.08)
-        .setCollisionGroups(VEHICLE_COLLISION_GROUPS);
-      physics.world.createCollider(col, this.chassis);
-    };
+    const colliderDesc = physics.rapier.ColliderDesc.cuboid(1.02, 0.72, 2.28)
+      .setTranslation(0, 0.92, 0)
+      .setFriction(0.3)
+      .setRestitution(0.1)
+      .setCollisionGroups(VEHICLE_COLLISION_GROUPS);
+    physics.world.createCollider(colliderDesc, this.chassis);
 
-    // Lower chassis & cargo floor (balanced slightly rear-ward to offset cab)
-    addPart(0, 0.28, -0.08, 0.96, 0.19, 2.22, 1.35);
-    // Front cab mass (lighter density so front suspension stays level with rear)
-    addPart(0, 0.88, 1.4, 0.95, 0.52, 0.74, 0.42);
-    // Cargo left & right walls
-    addPart(0.94, 1.02, -0.78, 0.07, 0.56, 1.44, 0.48);
-    addPart(-0.94, 1.02, -0.78, 0.07, 0.56, 1.44, 0.48);
-    // Cargo front bulkhead
-    addPart(0, 1.04, 0.62, 0.9, 0.58, 0.07, 0.25);
-    // Rear tailgate & counter-balance axle mass
-    addPart(0, 0.52, -1.75, 0.9, 0.16, 0.45, 0.62);
-
-    this.controller = physics.world.createVehicleController(this.chassis);
-    this.controller.indexUpAxis = 1;
-    this.controller.setIndexForwardAxis = 2;
-
-    for (let i = 0; i < WHEEL_LAYOUT.length; i++) {
-      const w = WHEEL_LAYOUT[i]!;
-      this.controller.addWheel(
-        { x: w.x, y: w.y, z: w.z },
-        { x: 0, y: -1, z: 0 },
-        { x: -1, y: 0, z: 0 },
-        SUSPENSION_REST,
-        WHEEL_RADIUS
-      );
-      this.controller.setWheelMaxSuspensionTravel(i, 0.22);
-      this.controller.setWheelMaxSuspensionForce(i, 65);
-      this.controller.setWheelSuspensionCompression(i, 4.6);
-      this.controller.setWheelSuspensionRelaxation(i, 5.4);
-      this.controller.setWheelFrictionSlip(i, 2.6);
-    }
-
-    this.applyStats(this.stats);
-    this.syncVisuals();
+    this.pos.set(spawnPos[0], spawnPos[1], spawnPos[2]);
+    this.prevPos.copy(this.pos);
+    this.currPos.copy(this.pos);
+    this.prevQuat.identity();
+    this.currQuat.identity();
+    this.mesh.root.position.copy(this.pos);
   }
 
   applyStats(stats: VanStats): void {
     this.stats = { ...stats };
-    for (let i = 0; i < 4; i++) {
-      const isFront = WHEEL_LAYOUT[i]!.steerable;
-      this.controller.setWheelSuspensionStiffness(
-        i,
-        isFront ? stats.suspensionStiffness * 1.08 : stats.suspensionStiffness
-      );
-      this.controller.setWheelSideFrictionStiffness(i, stats.sideFriction);
-    }
   }
 
-  step(dt: number, input: VanDriveInput | null): void {
-    const speed = this.controller.currentVehicleSpeed();
-    const absSpeed = Math.abs(speed);
+  getBoostMeter(): number {
+    return this.boostMeter;
+  }
 
-    let engineForce = 0;
-    let brakeForce = 0;
-    let brakingVisual = false;
+  addBoost(amount: number): void {
+    this.boostMeter = Math.max(0, Math.min(100, this.boostMeter + amount));
+  }
 
-    if (input) {
-      // Steering: A (-1) -> +steerAngle (left in +Z forward), D (+1) -> -steerAngle (right)
-      const speedSteerLimit = clamp(1 - absSpeed / 34, 0.35, 1) * this.stats.steerSpeedFactor;
-      const targetSteer = -input.steer * 0.48 * speedSteerLimit;
-      const steerRate = Math.abs(input.steer) > 0.05 ? 7.5 : 10.5;
-      this.currentSteer += (targetSteer - this.currentSteer) * Math.min(1, dt * steerRate);
+  isBoosting(): boolean {
+    return this.boosting;
+  }
 
-      if (input.throttle > 0.05) {
-        if (speed < -1.5) {
-          brakeForce = this.stats.brakeForce;
-          brakingVisual = true;
-        } else if (speed < this.stats.maxSpeedMs) {
-          engineForce = input.throttle * this.stats.engineForce;
-        }
-      } else if (input.throttle < -0.05) {
-        if (speed > 1.5) {
-          brakeForce = this.stats.brakeForce;
-          brakingVisual = true;
-        } else if (speed > -9.5) {
-          engineForce = input.throttle * (this.stats.engineForce * 0.72);
-          brakingVisual = true;
-        }
-      } else {
-        // Gentle engine coasting drag
-        brakeForce = 0.06;
-      }
+  isDrifting(): boolean {
+    return this.drifting;
+  }
 
-      if (input.handbrake) {
-        brakingVisual = true;
-      }
+  isAirborne(): boolean {
+    return !this.grounded;
+  }
 
-      if (input.horn) {
-        this.hornPulseTimer = 0.16;
-      } else {
-        this.hornPulseTimer = Math.max(0, this.hornPulseTimer - dt);
-      }
-    } else {
-      // Parked van stays braked gently
-      this.currentSteer *= Math.max(0, 1 - dt * 8);
-      brakeForce = 0.5;
-      this.hornPulseTimer = 0;
-    }
+  isOverturned(): boolean {
+    return Math.abs(this.roll) > 1.05 || Math.abs(this.pitch) > 1.05;
+  }
 
-    for (let i = 0; i < 4; i++) {
-      const isFront = WHEEL_LAYOUT[i]!.steerable;
-      this.controller.setWheelSteering(i, isFront ? this.currentSteer : 0);
-      // Rear-wheel drive + front steering feels lively and arcade-responsive
-      this.controller.setWheelEngineForce(i, isFront ? engineForce * 0.35 : engineForce * 0.85);
-      const wheelBrake = !isFront && input?.handbrake ? this.stats.brakeForce * 1.45 : brakeForce;
-      this.controller.setWheelBrake(i, wheelBrake);
-    }
+  getSpeedMs(): number {
+    return Math.hypot(this.forwardSpeed, this.lateralSpeed);
+  }
 
-    this.controller.updateVehicle(dt, undefined, WORLD_STATIC_GROUPS);
-    this.mesh.setLights(brakingVisual, this.hornPulseTimer > 0);
-    this.syncVisuals();
+  getSpeedKmh(): number {
+    return this.getSpeedMs() * 3.6;
+  }
+
+  getForwardSpeedMs(): number {
+    return this.forwardSpeed;
+  }
+
+  getDriftChargeSec(): number {
+    return this.driftChargeSec;
+  }
+
+  getHeadingYaw(): number {
+    return this.yaw;
   }
 
   capturePrevTransform(): void {
-    this.prevPosition.copy(this.currPosition);
-    this.prevRotation.copy(this.currRotation);
-    for (let i = 0; i < 4; i++) {
-      this.prevWheelSusp[i] = this.currWheelSusp[i]!;
-      this.prevWheelSteer[i] = this.currWheelSteer[i]!;
-      this.prevWheelSpin[i] = this.currWheelSpin[i]!;
-    }
+    this.prevPos.copy(this.currPos);
+    this.prevQuat.copy(this.currQuat);
+    this.prevSteerAngle = this.steerAngle;
+    this.prevWheelSpin = this.wheelSpin;
+    this.prevWheelRestY[0] = this.wheelRestY[0];
+    this.prevWheelRestY[1] = this.wheelRestY[1];
+    this.prevWheelRestY[2] = this.wheelRestY[2];
+    this.prevWheelRestY[3] = this.wheelRestY[3];
   }
 
   captureCurrTransform(): void {
-    const t = this.chassis.translation();
-    const r = this.chassis.rotation();
-    this.currPosition.set(t.x, t.y, t.z);
-    this.currRotation.set(r.x, r.y, r.z, r.w);
-    for (let i = 0; i < 4; i++) {
-      this.currWheelSusp[i] = this.controller.wheelSuspensionLength(i) ?? SUSPENSION_REST;
-      this.currWheelSteer[i] = this.controller.wheelSteering(i) ?? 0;
-      this.currWheelSpin[i] = this.controller.wheelRotation(i) ?? 0;
-    }
+    this.currPos.copy(this.pos);
+    this.tmpEuler.set(this.pitch, this.yaw, this.roll, 'YXZ');
+    this.currQuat.setFromEuler(this.tmpEuler);
   }
 
   applyInterpolatedPose(alpha: number): void {
-    this.interpPosition.lerpVectors(this.prevPosition, this.currPosition, alpha);
-    this.interpRotation.slerpQuaternions(this.prevRotation, this.currRotation, alpha);
-    this.mesh.root.position.copy(this.interpPosition);
-    this.mesh.root.quaternion.copy(this.interpRotation);
+    const t = Math.max(0, Math.min(1, alpha));
+    this.mesh.root.position.lerpVectors(this.prevPos, this.currPos, t);
+    this.tmpQuat.slerpQuaternions(this.prevQuat, this.currQuat, t);
+    this.mesh.root.quaternion.copy(this.tmpQuat);
+
+    const interpSteer = this.prevSteerAngle + (this.steerAngle - this.prevSteerAngle) * t;
+    const interpSpin = this.prevWheelSpin + (this.wheelSpin - this.prevWheelSpin) * t;
 
     for (let i = 0; i < 4; i++) {
-      const layout = WHEEL_LAYOUT[i]!;
-      const visual = this.mesh.wheels[i]!;
-      const suspLen =
-        this.prevWheelSusp[i]! + (this.currWheelSusp[i]! - this.prevWheelSusp[i]!) * alpha;
-      const steer =
-        this.prevWheelSteer[i]! + (this.currWheelSteer[i]! - this.prevWheelSteer[i]!) * alpha;
-      const rot =
-        this.prevWheelSpin[i]! + (this.currWheelSpin[i]! - this.prevWheelSpin[i]!) * alpha;
-
-      visual.steerPivot.position.set(layout.x, layout.y - suspLen, layout.z);
-      visual.steerPivot.rotation.y = steer;
-      visual.spinGroup.rotation.x = rot;
+      const wheel = this.mesh.wheels[i];
+      const off = WHEEL_OFFSETS[i];
+      if (!wheel || !off) continue;
+      const prevY = this.prevWheelRestY[i] ?? WHEEL_RADIUS;
+      const currY = this.wheelRestY[i] ?? WHEEL_RADIUS;
+      const wy = prevY + (currY - prevY) * t;
+      wheel.steerPivot.position.set(off.x, wy, off.z);
+      wheel.steerPivot.rotation.set(0, off.isFront ? interpSteer : 0, 0);
+      wheel.spinGroup.rotation.set(interpSpin, 0, 0);
     }
   }
 
   getInterpolatedPosition(out = new THREE.Vector3()): THREE.Vector3 {
-    return out.copy(this.interpPosition);
-  }
-
-  syncVisuals(): void {
-    this.captureCurrTransform();
-    this.capturePrevTransform();
-    this.applyInterpolatedPose(1);
-  }
-
-  isOverturned(): boolean {
-    const r = this.chassis.rotation();
-    this.scratchQuat.set(r.x, r.y, r.z, r.w);
-    this.scratchUp.set(0, 1, 0).applyQuaternion(this.scratchQuat);
-    return this.scratchUp.y < 0.45;
-  }
-
-  recoverUpright(): void {
-    const t = this.chassis.translation();
-    const r = this.chassis.rotation();
-    this.scratchQuat.set(r.x, r.y, r.z, r.w);
-    this.scratchForward.set(0, 0, 1).applyQuaternion(this.scratchQuat);
-    const yaw = Math.atan2(this.scratchForward.x, this.scratchForward.z);
-    const upright = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-
-    this.chassis.setTranslation({ x: t.x, y: t.y + 1.15, z: t.z }, true);
-    this.chassis.setRotation({ x: upright.x, y: upright.y, z: upright.z, w: upright.w }, true);
-    this.chassis.setLinvel({ x: 0, y: 0, z: 0 }, true);
-    this.chassis.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    this.syncVisuals();
-  }
-
-  resetTo(x: number, y: number, z: number, rotY = Math.PI): void {
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
-    this.chassis.setTranslation({ x, y, z }, true);
-    this.chassis.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
-    this.chassis.setLinvel({ x: 0, y: 0, z: 0 }, true);
-    this.chassis.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    this.syncVisuals();
+    return out.copy(this.mesh.root.position);
   }
 
   getPosition(out = new THREE.Vector3()): THREE.Vector3 {
-    const t = this.chassis.translation();
-    return out.set(t.x, t.y, t.z);
+    return out.copy(this.pos);
   }
 
-  getSpeedMs(): number {
-    return this.controller.currentVehicleSpeed();
-  }
+  step(dt: number, input: VanDriveInput | null, options: VanStepOptions = {}): void {
+    this.elapsedSec += dt;
+    const speedMultiplier = options.speedMultiplier ?? 1.0;
+    const steeringWobble = options.steeringWobble ?? 0;
 
-  getExitPosition(): THREE.Vector3 {
-    const t = this.chassis.translation();
-    const r = this.chassis.rotation();
-    this.scratchQuat.set(r.x, r.y, r.z, r.w);
+    const throttle = input ? input.throttle : 0;
+    const steerInput = input ? input.steer : 0;
+    const braking = input ? input.brake || input.handbrake : false;
+    const wantsBoostInput = input ? Boolean(input.boost) : false;
+    const wantsDriftInput = input ? Boolean(input.drift || input.handbrake) : false;
+    const honking = input ? Boolean(input.horn) : false;
 
-    // Driver side (+X in +Z forward local space), fallback to -X or roof
-    const candidates = [
-      new THREE.Vector3(2.15, 0.25, 1.1),
-      new THREE.Vector3(-2.15, 0.25, 1.1),
-      new THREE.Vector3(0, 2.35, 1.1),
-    ];
+    const accelFactor = this.stats.engineForce / DEFAULT_VAN_STATS.engineForce;
+    const handlingFactor = this.stats.steerSpeedFactor;
+    const gripFactor = this.stats.sideFriction / DEFAULT_VAN_STATS.sideFriction;
+    const brakeFactor = this.stats.brakeForce / DEFAULT_VAN_STATS.brakeForce;
 
-    for (const localOffset of candidates) {
-      const worldOffset = localOffset.clone().applyQuaternion(this.scratchQuat);
-      const wx = t.x + worldOffset.x;
-      const wy = Math.max(0.2, t.y + worldOffset.y - 0.5);
-      const wz = t.z + worldOffset.z;
+    const maxForwardMs = this.stats.maxSpeedMs * speedMultiplier;
+    const maxReverseMs = maxForwardMs * 0.42;
+    const accelRate = 17.5 * accelFactor * speedMultiplier;
+    const reverseRate = 13.5 * accelFactor;
 
-      const dirLen = worldOffset.length();
-      const hit = this.physics.castWorldRay(
-        { x: t.x, y: t.y + 0.6, z: t.z },
-        {
-          x: worldOffset.x / dirLen,
-          y: worldOffset.y / dirLen,
-          z: worldOffset.z / dirLen,
-        },
-        dirLen,
-        WORLD_STATIC_GROUPS
-      );
-      if (hit === null) {
-        return this.scratchPos.set(wx, wy, wz);
+    const wantsBoost = wantsBoostInput && this.boostMeter > 2 && throttle > 0.1;
+    this.boosting = wantsBoost;
+    if (this.boosting) {
+      this.boostMeter = Math.max(0, this.boostMeter - 26 * dt);
+    } else {
+      this.boostMeter = Math.min(100, this.boostMeter + 2.2 * dt);
+    }
+
+    const boostScale = this.boosting ? 1.32 : 1.0;
+    const effectiveMaxSpeed = maxForwardMs * boostScale;
+
+    if (throttle > 0.05) {
+      if (this.forwardSpeed < 0) {
+        this.forwardSpeed = Math.min(0, this.forwardSpeed + 32 * brakeFactor * dt);
+      } else {
+        this.forwardSpeed = Math.min(
+          effectiveMaxSpeed,
+          this.forwardSpeed + accelRate * throttle * boostScale * dt
+        );
+      }
+    } else if (throttle < -0.05) {
+      if (this.forwardSpeed > 1.0) {
+        this.forwardSpeed = Math.max(0, this.forwardSpeed - 30 * brakeFactor * dt);
+      } else {
+        this.forwardSpeed = Math.max(-maxReverseMs, this.forwardSpeed + reverseRate * throttle * dt);
+      }
+    } else {
+      const drag = this.grounded ? 7.2 : 1.6;
+      if (Math.abs(this.forwardSpeed) <= drag * dt) {
+        this.forwardSpeed = 0;
+      } else {
+        this.forwardSpeed -= Math.sign(this.forwardSpeed) * drag * dt;
       }
     }
 
-    return this.scratchPos.set(t.x, t.y + 2.2, t.z);
+    if (braking && Math.abs(this.forwardSpeed) > 0.2) {
+      const brakeDecel = 26 * brakeFactor * dt;
+      if (Math.abs(this.forwardSpeed) <= brakeDecel) {
+        this.forwardSpeed = 0;
+      } else {
+        this.forwardSpeed -= Math.sign(this.forwardSpeed) * brakeDecel;
+      }
+    }
+
+    const wobble = steeringWobble > 0 ? Math.sin(this.elapsedSec * 14) * steeringWobble : 0;
+    const targetSteer = (steerInput * 0.44 + wobble) * (0.7 + 0.3 * handlingFactor);
+    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, 12 * dt);
+
+    const absSpeed = Math.abs(this.forwardSpeed);
+    this.drifting = this.grounded && wantsDriftInput && absSpeed > 7.5 && Math.abs(steerInput) > 0.1;
+
+    if (this.drifting) {
+      this.driftChargeSec += dt;
+      this.boostMeter = Math.min(100, this.boostMeter + 14 * dt);
+    } else {
+      this.driftChargeSec = 0;
+    }
+
+    const speedFactor = Math.min(1, absSpeed / 6.5);
+    const steerSign = this.forwardSpeed >= -0.2 ? 1 : -1;
+    const turnRate =
+      (this.drifting ? 2.55 : 1.95) * handlingFactor * speedFactor * steerSign;
+    this.yaw += (steerInput + wobble * 1.4) * turnRate * dt;
+
+    const targetLateral = this.drifting ? -steerInput * absSpeed * 0.24 : 0;
+    const lateralGrip = (this.drifting ? 4.2 : 11.5) * gripFactor;
+    this.lateralSpeed += (targetLateral - this.lateralSpeed) * Math.min(1, lateralGrip * dt);
+
+    const sinY = Math.sin(this.yaw);
+    const cosY = Math.cos(this.yaw);
+    const vx = sinY * this.forwardSpeed + cosY * this.lateralSpeed;
+    const vz = cosY * this.forwardSpeed - sinY * this.lateralSpeed;
+
+    let nextX = this.pos.x + vx * dt;
+    let nextZ = this.pos.z + vz * dt;
+
+    const moveLen = Math.hypot(vx, vz);
+    if (moveLen > 0.4) {
+      const dirX = vx / moveLen;
+      const dirZ = vz / moveLen;
+      const probeDist = 2.45 + moveLen * dt;
+      const hitDist = this.physics.castWorldRay(
+        { x: this.pos.x, y: this.pos.y + 0.85, z: this.pos.z },
+        { x: dirX, y: 0, z: dirZ },
+        probeDist,
+        WORLD_RAY_FILTER
+      );
+      if (hitDist !== null && hitDist < probeDist) {
+        const impactSpeed = Math.abs(this.forwardSpeed);
+        nextX = this.pos.x - dirX * 0.25;
+        nextZ = this.pos.z - dirZ * 0.25;
+        this.forwardSpeed *= -0.28;
+        this.lateralSpeed *= 0.4;
+        if (impactSpeed > 6.5) {
+          options.onWallHit?.(impactSpeed);
+        }
+      }
+    }
+
+    nextX = Math.max(-194, Math.min(194, nextX));
+    nextZ = Math.max(-184, Math.min(180, nextZ));
+
+    const frontProbe = this.sampleGroundY(nextX + sinY * 1.45, this.pos.y + 1.8, nextZ + cosY * 1.45);
+    const rearProbe = this.sampleGroundY(nextX - sinY * 1.45, this.pos.y + 1.8, nextZ - cosY * 1.45);
+    const centerProbe = this.sampleGroundY(nextX, this.pos.y + 1.8, nextZ);
+    const groundY = Math.max(centerProbe, (frontProbe + rearProbe) * 0.5);
+
+    if (this.grounded) {
+      if (this.pos.y > groundY + 0.45 && Math.abs(this.forwardSpeed) > 10) {
+        this.grounded = false;
+        this.verticalVel = Math.max(0, (frontProbe - rearProbe) * 1.6);
+      } else {
+        this.pos.y = groundY;
+        this.verticalVel = 0;
+      }
+    } else {
+      this.verticalVel -= 26.0 * dt;
+      this.pos.y += this.verticalVel * dt;
+      if (this.pos.y <= groundY) {
+        const landingSpeed = Math.abs(this.verticalVel);
+        this.pos.y = groundY;
+        this.verticalVel = 0;
+        this.grounded = true;
+        if (landingSpeed > 10.5) {
+          options.onHardLanding?.(landingSpeed);
+        }
+      }
+    }
+
+    this.pos.x = nextX;
+    this.pos.z = nextZ;
+
+    const roadSlopePitch = this.grounded
+      ? Math.atan2(rearProbe - frontProbe, 2.9)
+      : Math.max(-0.28, Math.min(0.28, -this.verticalVel * 0.025));
+    const accelSquat = throttle > 0.1 ? -0.025 : throttle < -0.1 ? 0.03 : 0;
+    const targetPitch = roadSlopePitch + accelSquat;
+    const targetRoll = -steerInput * Math.min(0.085, (absSpeed / 26) * 0.065) * (this.drifting ? 1.35 : 1.0);
+
+    this.pitch += (targetPitch - this.pitch) * Math.min(1, 10 * dt);
+    this.roll += (targetRoll - this.roll) * Math.min(1, 11 * dt);
+
+    this.wheelSpin += (this.forwardSpeed / WHEEL_RADIUS) * dt;
+    const wy = this.grounded ? WHEEL_RADIUS : WHEEL_RADIUS - 0.05;
+    this.wheelRestY[0] = wy;
+    this.wheelRestY[1] = wy;
+    this.wheelRestY[2] = wy;
+    this.wheelRestY[3] = wy;
+
+    this.tmpEuler.set(this.pitch, this.yaw, this.roll, 'YXZ');
+    this.tmpQuat.setFromEuler(this.tmpEuler);
+    this.chassis.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z });
+    this.chassis.setNextKinematicRotation({
+      x: this.tmpQuat.x,
+      y: this.tmpQuat.y,
+      z: this.tmpQuat.z,
+      w: this.tmpQuat.w,
+    });
+
+    this.mesh.setLights(braking || throttle < -0.1, honking);
   }
 
-  getCargoWorldTransform(): { pos: THREE.Vector3; quat: THREE.Quaternion } {
-    const t = this.chassis.translation();
-    const r = this.chassis.rotation();
-    const quat = new THREE.Quaternion(r.x, r.y, r.z, r.w);
-    const localCargoCenter = new THREE.Vector3(0, 0.72, -0.78).applyQuaternion(quat);
+  private sampleGroundY(x: number, fromY: number, z: number): number {
+    const hit = this.physics.castWorldRay(
+      { x, y: fromY, z },
+      { x: 0, y: -1, z: 0 },
+      8.0,
+      WORLD_RAY_FILTER
+    );
+    if (hit !== null) {
+      return fromY - hit;
+    }
+    return 0;
+  }
+
+  recoverUpright(): void {
+    const groundY = this.sampleGroundY(this.pos.x, this.pos.y + 4.0, this.pos.z);
+    this.pos.y = groundY + 0.15;
+    this.pitch = 0;
+    this.roll = 0;
+    this.forwardSpeed *= 0.35;
+    this.lateralSpeed = 0;
+    this.verticalVel = 0;
+    this.grounded = true;
+    this.capturePrevTransform();
+    this.captureCurrTransform();
+    this.applyInterpolatedPose(1);
+    this.chassis.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z });
+  }
+
+  resetTo(pos: [number, number, number], yaw = 0): void {
+    this.pos.set(pos[0], pos[1], pos[2]);
+    this.yaw = yaw;
+    this.pitch = 0;
+    this.roll = 0;
+    this.forwardSpeed = 0;
+    this.lateralSpeed = 0;
+    this.verticalVel = 0;
+    this.grounded = true;
+    this.steerAngle = 0;
+    this.prevSteerAngle = 0;
+    this.boostMeter = 55;
+    this.drifting = false;
+    this.boosting = false;
+    this.capturePrevTransform();
+    this.captureCurrTransform();
+    this.applyInterpolatedPose(1);
+    this.chassis.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z });
+    this.chassis.setNextKinematicRotation({
+      x: this.currQuat.x,
+      y: this.currQuat.y,
+      z: this.currQuat.z,
+      w: this.currQuat.w,
+    });
+  }
+
+  getExitPosition(side: 'left' | 'right' = 'left'): THREE.Vector3 {
+    const sinY = Math.sin(this.yaw);
+    const cosY = Math.cos(this.yaw);
+    const sideOffset = side === 'left' ? -1.75 : 1.75;
+    const forwardOffset = 1.05;
+    const x = this.pos.x + cosY * sideOffset + sinY * forwardOffset;
+    const z = this.pos.z - sinY * sideOffset + cosY * forwardOffset;
+    const groundY = this.sampleGroundY(x, this.pos.y + 3.0, z);
+    return new THREE.Vector3(x, groundY + 0.98, z);
+  }
+
+  getCargoWorldTransform(): { position: THREE.Vector3; quaternion: THREE.Quaternion } {
     return {
-      pos: new THREE.Vector3(t.x + localCargoCenter.x, t.y + localCargoCenter.y, t.z + localCargoCenter.z),
-      quat,
+      position: this.mesh.root.position.clone(),
+      quaternion: this.mesh.root.quaternion.clone(),
     };
   }
 
-  dispose(scene: THREE.Scene): void {
-    scene.remove(this.mesh.root);
+  dispose(): void {
     this.mesh.dispose();
-    this.physics.world.removeVehicleController(this.controller);
   }
 }
