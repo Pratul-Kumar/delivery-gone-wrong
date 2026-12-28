@@ -873,6 +873,7 @@ export class GameEngine {
       showTouchControls: this.showTouchControls,
       touchMode: this.touchMode,
       tiltSteerEnabled: this.tiltSteerEnabled,
+      vanPos: [focusPos.x, focusPos.z],
       perf: this.perf.getMetrics(),
     };
   }

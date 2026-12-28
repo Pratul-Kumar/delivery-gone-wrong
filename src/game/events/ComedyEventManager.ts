@@ -216,13 +216,13 @@ export class ComedyEventManager {
       oilGeo
     );
 
-    // Jersey barriers (concrete base + striped warning cap)
+    // Jersey barriers positioned on chicane shoulders (clear of HQ/Garage exits)
     const barriers: Array<[number, number, number]> = [
-      [28, 12, 0.2],
-      [62, -28, -0.4],
-      [-32, -68, 0.1],
-      [74, 68, 0.35],
-      [-86, 12, 1.5],
+      [34, 24, 0.25],
+      [68, -22, -0.4],
+      [-38, -62, 0.15],
+      [88, 72, 0.35],
+      [-88, 16, 1.5],
     ];
     for (const [x, z, rotY] of barriers) {
       const group = new THREE.Group();
@@ -395,11 +395,75 @@ export class ComedyEventManager {
         const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.45 });
         this.disposables.push(decalMat, signMat);
 
-        const post = new THREE.Mesh(postGeo, postMat);
-        post.position.set(3.8, 1.1, 0);
-        const sign = new THREE.Mesh(signGeo, signMat);
-        sign.position.set(3.8, 2.25, 0);
-        group.add(post, sign);
+        if (spec.type === 'tea_break') {
+          const woodMat = new THREE.MeshStandardMaterial({ color: '#78350F', roughness: 0.85 });
+          const roofMat = new THREE.MeshStandardMaterial({ color: '#D97706', roughness: 0.65 });
+          const counterGeo = new THREE.BoxGeometry(2.8, 1.0, 1.1);
+          const roofGeo = new THREE.BoxGeometry(3.2, 0.18, 1.8);
+          const stoolGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.55, 8);
+          this.disposables.push(woodMat, roofMat, counterGeo, roofGeo, stoolGeo);
+
+          const stall = new THREE.Group();
+          stall.position.set(4.5, 0, 0);
+          const counter = new THREE.Mesh(counterGeo, woodMat);
+          counter.position.set(0, 0.5, 0);
+          counter.castShadow = true;
+          const roof = new THREE.Mesh(roofGeo, roofMat);
+          roof.position.set(0, 2.35, 0.1);
+          roof.rotation.x = 0.12;
+          roof.castShadow = true;
+          const p1 = new THREE.Mesh(postGeo, postMat);
+          p1.position.set(-1.3, 1.1, 0.4);
+          const p2 = new THREE.Mesh(postGeo, postMat);
+          p2.position.set(1.3, 1.1, 0.4);
+          const sign = new THREE.Mesh(signGeo, signMat);
+          sign.position.set(0, 2.75, 0.45);
+          const stool1 = new THREE.Mesh(stoolGeo, woodMat);
+          stool1.position.set(-0.7, 0.28, 1.0);
+          const stool2 = new THREE.Mesh(stoolGeo, woodMat);
+          stool2.position.set(0.7, 0.28, 1.0);
+          stall.add(counter, roof, p1, p2, sign, stool1, stool2);
+          group.add(stall);
+        } else if (spec.type === 'petrol_stop') {
+          const canopyMat = new THREE.MeshStandardMaterial({ color: '#F59E0B', roughness: 0.45 });
+          const pumpMat = new THREE.MeshStandardMaterial({ color: '#DC2626', roughness: 0.4 });
+          const canopyGeo = new THREE.BoxGeometry(5.2, 0.35, 3.2);
+          const pumpGeo = new THREE.BoxGeometry(0.6, 1.45, 0.5);
+          this.disposables.push(canopyMat, pumpMat, canopyGeo, pumpGeo);
+
+          const station = new THREE.Group();
+          station.position.set(5.0, 0, 0);
+          const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+          canopy.position.set(0, 3.2, 0);
+          canopy.castShadow = true;
+          const col1 = new THREE.Mesh(postGeo, postMat);
+          col1.scale.y = 1.45;
+          col1.position.set(-2.0, 1.6, 0);
+          const col2 = new THREE.Mesh(postGeo, postMat);
+          col2.scale.y = 1.45;
+          col2.position.set(2.0, 1.6, 0);
+          const pump1 = new THREE.Mesh(pumpGeo, pumpMat);
+          pump1.position.set(-0.8, 0.72, 0);
+          const pump2 = new THREE.Mesh(pumpGeo, pumpMat);
+          pump2.position.set(0.8, 0.72, 0);
+          const sign = new THREE.Mesh(signGeo, signMat);
+          sign.position.set(0, 3.45, 1.62);
+          station.add(canopy, col1, col2, pump1, pump2, sign);
+          group.add(station);
+        } else {
+          const boothMat = new THREE.MeshStandardMaterial({ color: '#3F6212', roughness: 0.75 });
+          const boothGeo = new THREE.BoxGeometry(2.0, 2.0, 1.4);
+          this.disposables.push(boothMat, boothGeo);
+          const kiosk = new THREE.Group();
+          kiosk.position.set(4.2, 0, 0);
+          const booth = new THREE.Mesh(boothGeo, boothMat);
+          booth.position.set(0, 1.0, 0);
+          booth.castShadow = true;
+          const sign = new THREE.Mesh(signGeo, signMat);
+          sign.position.set(0, 2.45, 0.45);
+          kiosk.add(booth, sign);
+          group.add(kiosk);
+        }
       }
 
       this.scene.add(group);

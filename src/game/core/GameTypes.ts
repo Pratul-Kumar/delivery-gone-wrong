@@ -70,6 +70,7 @@ export interface HudSnapshot {
   showTouchControls: boolean;
   touchMode?: 'auto' | 'on' | 'off';
   tiltSteerEnabled?: boolean;
+  vanPos?: [number, number];
   perf: PerfMetrics;
 }
 

@@ -193,6 +193,34 @@ export const App: React.FC = () => {
             </div>
           </div>
 
+          {hud.vanPos && (
+            <div className="minimap-badge" aria-label="Oopsville Mini-Map">
+              <svg viewBox="-155 -140 310 270" width="84" height="74">
+                <rect
+                  x="-124"
+                  y="-108"
+                  width="248"
+                  height="208"
+                  rx="14"
+                  fill="none"
+                  stroke="rgba(148,163,184,0.55)"
+                  strokeWidth="10"
+                />
+                <line x1="-124" y1="0" x2="124" y2="0" stroke="rgba(148,163,184,0.45)" strokeWidth="8" />
+                <line x1="0" y1="-108" x2="0" y2="100" stroke="rgba(148,163,184,0.45)" strokeWidth="8" />
+                {hud.mission?.targetPosition && (
+                  <circle
+                    cx={hud.mission.targetPosition[0]}
+                    cy={hud.mission.targetPosition[2]}
+                    r="11"
+                    fill="#38BDF8"
+                  />
+                )}
+                <circle cx={hud.vanPos[0]} cy={hud.vanPos[1]} r="10" fill="#FACC15" stroke="#0F172A" strokeWidth="4" />
+              </svg>
+            </div>
+          )}
+
           <div className="hud-bottom" style={{ flexDirection: 'column', alignItems: 'center' }}>
             {(hud.comedyBanner || hud.npcReaction || hud.missionNotice) && (
               <div className="notice-banner" data-testid="mission-notice">

@@ -98,6 +98,18 @@ body,
   flex-wrap: wrap;
 }
 
+.minimap-badge {
+  position: absolute;
+  top: 56px;
+  right: max(14px, env(safe-area-inset-right, 14px));
+  background: rgba(15, 23, 42, 0.78);
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+  border-radius: 10px;
+  padding: 4px;
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+
 .btn {
   appearance: none;
   border: none;
