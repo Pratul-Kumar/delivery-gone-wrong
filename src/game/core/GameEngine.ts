@@ -270,30 +270,23 @@ export class GameEngine {
 
     this.mode = 'walking';
     this.lastResult = null;
-    this.player.setActive(true);
-    this.player.teleport(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z);
-    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
     this.packages.clearAll();
     this.comedyEvents.resetRunState();
     this.sound.setFinalStretchMusic(false);
     this.npcs.setMissionCustomer(null);
     this.dropHoldSec = 0;
     this.wasDropHeld = false;
-    this.setScreen('playing');
+    this.acceptMission('m1');
   }
 
   continueGame(): void {
     this.sound.unlock();
     this.sound.playUiClick();
-    this.mode = 'walking';
-    this.player.setActive(true);
-    this.player.teleport(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z);
-    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
     this.packages.clearAll();
     this.comedyEvents.resetRunState();
     this.sound.setFinalStretchMusic(false);
     this.npcs.setMissionCustomer(null);
-    this.setScreen('playing');
+    this.acceptMission(this.lastPlayedMissionId || 'm1');
   }
 
   dismissTutorial(): void {
@@ -326,16 +319,22 @@ export class GameEngine {
     if (started) {
       this.packages.clearAll();
       this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
+      const slotPose = this.cargoBay.getSlotWorldPose(0);
       const pkg = this.packages.spawnPackage(
         started.mission.packageType,
         {
-          x: VAN_SPAWN.x,
-          y: VAN_SPAWN.y + 0.85,
-          z: VAN_SPAWN.z - 0.8,
+          x: slotPose.pos.x,
+          y: slotPose.pos.y,
+          z: slotPose.pos.z,
         },
         started.mission.id
       );
       pkg.state = 'loaded';
+      pkg.collider.setEnabled(false);
+      pkg.rigidBody.setBodyType(
+        this.physics.rapier.RigidBodyType.KinematicPositionBased,
+        true
+      );
       this.missions.setActivePackageId(pkg.id);
       this.mode = 'driving';
       this.player.setActive(false);

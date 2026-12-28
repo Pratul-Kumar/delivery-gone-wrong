@@ -143,7 +143,7 @@ export function buildOopsville(
 
     if (r.hasCenterLine) {
       const span = r.axis === 'x' ? r.width : r.length;
-      for (let offset = -span / 2 + 6; offset <= span / 2 - 6; offset += 8) {
+      for (let offset = -span / 2 + 8; offset <= span / 2 - 8; offset += 8) {
         const wx = r.axis === 'x' ? r.x + offset : r.x;
         const wz = r.axis === 'z' ? r.z + offset : r.z;
         // Leave intersections clean using world coordinates

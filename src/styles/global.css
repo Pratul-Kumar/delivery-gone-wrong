@@ -323,6 +323,11 @@ body,
   user-select: none;
 }
 
+.pill-row {
+  display: flex;
+  gap: 8px;
+}
+
 .pedal-row {
   display: flex;
   gap: 10px;

@@ -212,28 +212,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         </>
       ) : (
         <>
-          {/* Bottom-left merged steering rocker + Drift */}
+          {/* Bottom-left merged steering rocker */}
           <div className="racing-left-cluster" data-testid="mobile-steer-pad">
-            <button
-              type="button"
-              className={`touch-pill-btn drift-btn ${driftActive ? 'active' : ''}`}
-              data-testid="touch-drift"
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setDriftActive(true);
-                input.setTouchDrift(true);
-              }}
-              onPointerUp={() => {
-                setDriftActive(false);
-                input.setTouchDrift(false);
-              }}
-              onPointerCancel={() => {
-                setDriftActive(false);
-                input.setTouchDrift(false);
-              }}
-            >
-              DRIFT
-            </button>
             <div
               ref={rockerRef}
               className="steer-rocker"
@@ -274,7 +254,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             </div>
           </div>
 
-          {/* Low-accidental-tap utility cluster (Horn / Exit / Reset) */}
+          {/* Low-accidental-tap utility cluster (Horn / Reset) */}
           <div className="racing-utility-cluster">
             <button
               type="button"
@@ -298,17 +278,6 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             </button>
             <button
               type="button"
-              className="utility-btn"
-              data-testid="touch-exit-van"
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                input.triggerInteract();
-              }}
-            >
-              EXIT
-            </button>
-            <button
-              type="button"
               className={`utility-btn ${vanOverturned ? 'warn' : ''}`}
               data-testid="touch-reset"
               onPointerDown={(e) => {
@@ -320,28 +289,50 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             </button>
           </div>
 
-          {/* Bottom-right ergonomic pedals: Boost + Rev/Brake + Gas */}
+          {/* Bottom-right ergonomic pedals: Drift + Boost + Rev/Brake + Gas */}
           <div className="racing-right-cluster">
-            <button
-              type="button"
-              className={`touch-pill-btn boost-btn ${boostActive ? 'active' : ''}`}
-              data-testid="touch-boost"
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setBoostActive(true);
-                input.setTouchBoost(true);
-              }}
-              onPointerUp={() => {
-                setBoostActive(false);
-                input.setTouchBoost(false);
-              }}
-              onPointerCancel={() => {
-                setBoostActive(false);
-                input.setTouchBoost(false);
-              }}
-            >
-              BOOST
-            </button>
+            <div className="pill-row">
+              <button
+                type="button"
+                className={`touch-pill-btn drift-btn ${driftActive ? 'active' : ''}`}
+                data-testid="touch-drift"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setDriftActive(true);
+                  input.setTouchDrift(true);
+                }}
+                onPointerUp={() => {
+                  setDriftActive(false);
+                  input.setTouchDrift(false);
+                }}
+                onPointerCancel={() => {
+                  setDriftActive(false);
+                  input.setTouchDrift(false);
+                }}
+              >
+                DRIFT
+              </button>
+              <button
+                type="button"
+                className={`touch-pill-btn boost-btn ${boostActive ? 'active' : ''}`}
+                data-testid="touch-boost"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setBoostActive(true);
+                  input.setTouchBoost(true);
+                }}
+                onPointerUp={() => {
+                  setBoostActive(false);
+                  input.setTouchBoost(false);
+                }}
+                onPointerCancel={() => {
+                  setBoostActive(false);
+                  input.setTouchBoost(false);
+                }}
+              >
+                BOOST
+              </button>
+            </div>
             <div className="pedal-row">
               <button
                 type="button"

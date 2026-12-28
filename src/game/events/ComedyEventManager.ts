@@ -1,6 +1,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { MEME_STOPS, type MemeStopSpec } from '../../data/memeStops';
+import { getSignTexture } from '../engine/ProceduralTextures';
 import type { NpcManager } from '../npc/NpcManager';
 import type { PackageManager } from '../packages/PackageManager';
 import { CollisionGroup, packCollisionGroups, WORLD_STATIC_GROUPS } from '../physics/CollisionGroups';
@@ -272,7 +273,16 @@ export class ComedyEventManager {
       });
     }
 
-    // Oil slicks
+    // Oil slicks (blended dark sheen)
+    const oilMat2 = new THREE.MeshStandardMaterial({
+      color: '#111827',
+      roughness: 0.18,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+    this.disposables.push(oilMat2);
     const oils: Array<[number, number]> = [
       [44, -6],
       [-54, -36],
@@ -280,8 +290,8 @@ export class ComedyEventManager {
       [-76, 56],
     ];
     for (const [x, z] of oils) {
-      const mesh = new THREE.Mesh(oilGeo, oilMat);
-      mesh.position.set(x, 0.05, z);
+      const mesh = new THREE.Mesh(oilGeo, oilMat2);
+      mesh.position.set(x, 0.055, z);
       this.scene.add(mesh);
       this.hazards.push({
         mesh,
@@ -293,41 +303,74 @@ export class ComedyEventManager {
     }
   }
 
+  private createTarPatchTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(64, 64, 14, 64, 64, 60);
+      grad.addColorStop(0, 'rgba(20, 24, 30, 0.92)');
+      grad.addColorStop(0.65, 'rgba(30, 35, 42, 0.72)');
+      grad.addColorStop(1, 'rgba(30, 35, 42, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    this.disposables.push(tex);
+    return tex;
+  }
+
   private spawnMemeStops(): void {
-    const baseGeo = new THREE.RingGeometry(2.6, 3.3, 20);
-    baseGeo.rotateX(-Math.PI / 2);
-    const postGeo = new THREE.CylinderGeometry(0.12, 0.14, 2.2, 8);
-    const signGeo = new THREE.BoxGeometry(1.7, 0.85, 0.18);
-    this.disposables.push(baseGeo, postGeo, signGeo);
+    const postGeo = new THREE.CylinderGeometry(0.1, 0.12, 2.2, 8);
+    const signGeo = new THREE.BoxGeometry(1.9, 0.85, 0.14);
+    const postMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.7, metalness: 0.3 });
+    const decalGeo = new THREE.PlaneGeometry(5.6, 5.6);
+    decalGeo.rotateX(-Math.PI / 2);
+    const tarTex = this.createTarPatchTexture();
+    const tarMat = new THREE.MeshStandardMaterial({
+      map: tarTex,
+      transparent: true,
+      roughness: 0.92,
+      depthWrite: false,
+    });
+    this.disposables.push(postGeo, signGeo, postMat, decalGeo, tarMat);
+
+    const signLabels: Record<MemeStopSpec['type'], { title: string; bg: string; fg: string }> = {
+      tea_break: { title: 'CHAI STOP', bg: '#78350F', fg: '#FDE047' },
+      khaini_break: { title: 'KHAINI STOP', bg: '#365314', fg: '#ECFCCB' },
+      petrol_stop: { title: 'PETROL +3s', bg: '#991B1B', fg: '#FEF2F2' },
+      pothole_patch: { title: 'TAR PATCH', bg: '#1E293B', fg: '#FACC15' },
+    };
 
     for (const spec of MEME_STOPS) {
       const group = new THREE.Group();
-      group.position.set(spec.position[0], spec.position[1] + 0.06, spec.position[2]);
+      group.position.set(spec.position[0], spec.position[1] + 0.055, spec.position[2]);
 
-      const mat = new THREE.MeshStandardMaterial({
-        color: spec.color,
-        emissive: spec.color,
-        emissiveIntensity: 0.3,
-        roughness: 0.5,
-      });
-      this.disposables.push(mat);
-
-      const ring = new THREE.Mesh(baseGeo, mat);
-      group.add(ring);
-
-      if (spec.type !== 'pothole_patch') {
-        const post = new THREE.Mesh(postGeo, mat);
-        post.position.set(2.4, 1.1, 0);
-        const sign = new THREE.Mesh(signGeo, mat);
-        sign.position.set(2.4, 2.25, 0);
-        group.add(post, sign);
-      } else {
-        const patchGeo = new THREE.CircleGeometry(2.8, 14);
-        patchGeo.rotateX(-Math.PI / 2);
-        this.disposables.push(patchGeo);
-        const patch = new THREE.Mesh(patchGeo, mat);
-        patch.position.y = 0.02;
+      if (spec.type === 'pothole_patch') {
+        const patch = new THREE.Mesh(decalGeo, tarMat);
         group.add(patch);
+      } else {
+        const cfg = signLabels[spec.type];
+        const decalMat = new THREE.MeshStandardMaterial({
+          color: spec.color,
+          transparent: true,
+          opacity: 0.22,
+          roughness: 0.8,
+          depthWrite: false,
+        });
+        const bayDecal = new THREE.Mesh(decalGeo, decalMat);
+        group.add(bayDecal);
+
+        const signTex = getSignTexture(cfg.title, cfg.bg, cfg.fg);
+        const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.45 });
+        this.disposables.push(decalMat, signMat);
+
+        const post = new THREE.Mesh(postGeo, postMat);
+        post.position.set(3.8, 1.1, 0);
+        const sign = new THREE.Mesh(signGeo, signMat);
+        sign.position.set(3.8, 2.25, 0);
+        group.add(post, sign);
       }
 
       this.scene.add(group);

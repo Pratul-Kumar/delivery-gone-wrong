@@ -245,7 +245,7 @@ export class PackageManager {
     return pkg;
   }
 
-  step(dt: number, nowMs: number, player: PlayerController, van: VanVehicle, cargoBay: CargoBay): void {
+  step(dt: number, nowMs: number, player: PlayerController, _van: VanVehicle, cargoBay: CargoBay): void {
     // 1. Drain Rapier contact force events for impact damage
     this.physics.eventQueue.drainContactForceEvents((ev) => {
       const h1 = ev.collider1();
@@ -254,8 +254,6 @@ export class PackageManager {
       this.applyContactForce(h1, force, nowMs);
       this.applyContactForce(h2, force, nowMs);
     });
-
-    const vanVel = van.chassis.linvel();
 
     for (const pkg of this.packages.values()) {
       if (pkg.state === 'delivered') continue;
@@ -285,25 +283,14 @@ export class PackageManager {
       const t = pkg.rigidBody.translation();
       const r = pkg.rigidBody.rotation();
 
-      // Package straps gently stabilize packages inside cargo bed unless shaken violently
+      // Strapped cargo stays cleanly inside the open rear bed of the van
       if (pkg.state === 'loaded') {
-        const inside = cargoBay.isInsideCargoVolume(this.scratchVec.set(t.x, t.y, t.z), 0.35);
-        if (!inside) {
-          // Bounced out of the cargo bay!
-          pkg.state = 'world';
-        } else if (this.strapsEnabled) {
-          const pv = pkg.rigidBody.linvel();
-          pkg.rigidBody.setLinvel(
-            {
-              x: pv.x * 0.7 + vanVel.x * 0.3,
-              y: Math.min(pv.y, vanVel.y + 0.4),
-              z: pv.z * 0.7 + vanVel.z * 0.3,
-            },
-            true
-          );
-          const av = pkg.rigidBody.angvel();
-          pkg.rigidBody.setAngvel({ x: av.x * 0.6, y: av.y * 0.6, z: av.z * 0.6 }, true);
-        }
+        const { pos, quat } = cargoBay.getSlotWorldPose(0);
+        pkg.rigidBody.setNextKinematicTranslation({ x: pos.x, y: pos.y, z: pos.z });
+        pkg.rigidBody.setNextKinematicRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w });
+        pkg.meshBundle.group.position.copy(pos);
+        pkg.meshBundle.group.quaternion.copy(quat);
+        continue;
       }
 
       // Cake tilt damage

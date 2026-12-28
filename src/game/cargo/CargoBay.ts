@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import type { VanVehicle } from '../vehicle/VanVehicle';
 
 const CARGO_SLOTS_LOCAL: ReadonlyArray<readonly [number, number, number]> = [
-  [0, 0.78, -0.35],
-  [-0.42, 0.78, -1.25],
-  [0.42, 0.78, -1.25],
-  [0, 1.32, -0.8],
+  [0, 0.68, -0.85],
+  [-0.42, 0.68, -1.35],
+  [0.42, 0.68, -1.35],
+  [0, 1.15, -0.95],
 ];
 
 export class CargoBay {
