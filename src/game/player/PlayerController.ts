@@ -30,9 +30,16 @@ export class PlayerController {
   private sprinting = false;
   private visible = true;
 
-  // Scratch vectors to avoid per-frame allocations
+  // Scratch vectors & fixed-timestep interpolation state
   private readonly desiredDelta = { x: 0, y: 0, z: 0 };
   private readonly computedPos = { x: 0, y: 0, z: 0 };
+  private readonly prevPosition = new THREE.Vector3();
+  private readonly currPosition = new THREE.Vector3();
+  private readonly interpPosition = new THREE.Vector3();
+  private readonly prevRotation = new THREE.Quaternion();
+  private readonly currRotation = new THREE.Quaternion();
+  private readonly interpRotation = new THREE.Quaternion();
+  private readonly upAxis = new THREE.Vector3(0, 1, 0);
 
   private readonly walkSpeed = 6.2;
   private readonly sprintSpeed = 10.2;
@@ -68,6 +75,42 @@ export class PlayerController {
     this.controller.setMinSlopeSlideAngle((52 * Math.PI) / 180);
     this.controller.setApplyImpulsesToDynamicBodies(true);
     this.controller.setCharacterMass(70);
+
+    this.syncSnapshotsImmediate(spawn.x, spawn.y, spawn.z, this.facingYaw);
+  }
+
+  private syncSnapshotsImmediate(x: number, y: number, z: number, yaw: number): void {
+    this.prevPosition.set(x, y, z);
+    this.currPosition.set(x, y, z);
+    this.interpPosition.set(x, y, z);
+    this.prevRotation.setFromAxisAngle(this.upAxis, yaw);
+    this.currRotation.copy(this.prevRotation);
+    this.interpRotation.copy(this.prevRotation);
+    this.mesh.root.position.copy(this.interpPosition);
+    this.mesh.root.quaternion.copy(this.interpRotation);
+  }
+
+  capturePrevTransform(): void {
+    this.prevPosition.copy(this.currPosition);
+    this.prevRotation.copy(this.currRotation);
+  }
+
+  captureCurrTransform(): void {
+    const p = this.body.translation();
+    const footY = p.y - (this.capsuleHalfHeight + this.capsuleRadius) - 0.055;
+    this.currPosition.set(p.x, footY, p.z);
+    this.currRotation.setFromAxisAngle(this.upAxis, this.facingYaw);
+  }
+
+  applyInterpolatedPose(alpha: number): void {
+    this.interpPosition.lerpVectors(this.prevPosition, this.currPosition, alpha);
+    this.interpRotation.slerpQuaternions(this.prevRotation, this.currRotation, alpha);
+    this.mesh.root.position.copy(this.interpPosition);
+    this.mesh.root.quaternion.copy(this.interpRotation);
+  }
+
+  getInterpolatedPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    return out.copy(this.interpPosition);
   }
 
   step(dt: number, input: PlayerMoveInput): void {
@@ -131,11 +174,6 @@ export class PlayerController {
       this.facingYaw = dampAngle(this.facingYaw, targetYaw, 14, dt);
     }
 
-    // Offset by 0.055m (0.03m controller skin + 0.025m boot sole clearance) so boots sit flush
-    const footY = this.computedPos.y - (this.capsuleHalfHeight + this.capsuleRadius) - 0.055;
-    this.mesh.root.position.set(this.computedPos.x, footY, this.computedPos.z);
-    this.mesh.root.rotation.y = this.facingYaw;
-
     this.mesh.updateAnimation({
       speed: this.currentSpeed,
       maxRunSpeed: this.sprintSpeed,
@@ -153,8 +191,7 @@ export class PlayerController {
     this.verticalVelocity = 0;
     this.currentSpeed = 0;
     this.facingYaw = 0;
-    this.mesh.root.position.set(x, y, z);
-    this.mesh.root.rotation.y = this.facingYaw;
+    this.syncSnapshotsImmediate(x, y, z, this.facingYaw);
   }
 
   setActive(active: boolean): void {

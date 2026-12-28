@@ -87,14 +87,13 @@ export class ThirdPersonCamera {
     );
 
     const safeDist = hitDist !== null ? Math.max(1.4, hitDist - 0.45) : totalDist;
-    const distRate = safeDist < this.currentDistance ? 24 : 8;
+    const distRate = safeDist < this.currentDistance ? 16 : 6;
     this.currentDistance = damp(this.currentDistance, safeDist, distRate, dt);
 
-    this.desiredCamPos.set(
-      this.smoothPivot.x + this.rayDir.x * this.currentDistance,
-      Math.max(0.5, this.smoothPivot.y + this.rayDir.y * this.currentDistance),
-      this.smoothPivot.z + this.rayDir.z * this.currentDistance
-    );
+    const targetCamX = this.smoothPivot.x + this.rayDir.x * this.currentDistance;
+    const targetCamY = Math.max(0.5, this.smoothPivot.y + this.rayDir.y * this.currentDistance);
+    const targetCamZ = this.smoothPivot.z + this.rayDir.z * this.currentDistance;
+    this.desiredCamPos.set(targetCamX, targetCamY, targetCamZ);
 
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - dt);

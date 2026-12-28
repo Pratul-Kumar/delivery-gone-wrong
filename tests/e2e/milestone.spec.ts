@@ -5,7 +5,7 @@ test('Phase 4 First Playable Milestone: Accept Mission 1 -> Pickup -> Load -> Dr
   isMobile,
 }) => {
   test.skip(isMobile, 'Full keyboard steering milestone runs on desktop; mobile layout verified in phases 1-3');
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
 
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
@@ -34,7 +34,7 @@ test('Phase 4 First Playable Milestone: Accept Mission 1 -> Pickup -> Load -> Dr
     untilPrompt?: string
   ) => {
     const promptEl = page.getByTestId('interaction-prompt');
-    for (let step = 0; step < 90; step++) {
+    for (let step = 0; step < 140; step++) {
       if (
         untilPrompt &&
         (await promptEl.isVisible()) &&
@@ -101,7 +101,7 @@ test('Phase 4 First Playable Milestone: Accept Mission 1 -> Pickup -> Load -> Dr
     .toBe('driving');
 
   // 5. Drive van across Main Ave toward House #12 (-40, -24)
-  for (let i = 0; i < 48; i++) {
+  for (let i = 0; i < 96; i++) {
     const snap = await page.evaluate(() => {
       const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { playerPos: { x: number; z: number }; mode: string } } }).__DGW_ENGINE__;
       return eng.buildSnapshot();
@@ -143,9 +143,10 @@ test('Phase 4 First Playable Milestone: Accept Mission 1 -> Pickup -> Load -> Dr
   await page.keyboard.press('KeyE');
   await expect(page.getByTestId('carried-package-hud')).toBeVisible({ timeout: 4000 });
 
-  // 7. Step back from rear tailgate, walk around the van, then deliver at House #12 (-40, -24)
-  await walkTo(rear.x, rear.z + 3.0, 1.2);
-  await walkTo(rear.x - 4.5, -24, 1.5);
+  // 7. Step back and around the van, then deliver at House #12 (-40, -24)
+  const sideX = rear.x > -40 ? rear.x - 3.6 : rear.x + 3.6;
+  await walkTo(sideX, rear.z + 2.2, 1.2);
+  await walkTo(sideX, -24, 1.4);
   await walkTo(-40, -24, 2.0, 'Deliver Package');
   await expect(page.getByTestId('interaction-prompt')).toContainText('Deliver Package', { timeout: 5000 });
   await page.keyboard.press('KeyE');

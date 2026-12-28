@@ -52,7 +52,17 @@ test('Phase 1: Oopsville 3D world, player movement, camera, and mobile controls'
   } else {
     await page.keyboard.down('ShiftLeft');
     await page.keyboard.down('KeyW');
-    await page.waitForTimeout(650);
+    await expect
+      .poll(
+        async () =>
+          page.evaluate((start) => {
+            const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { playerPos: { x: number; z: number } } } }).__DGW_ENGINE__;
+            const p = eng.buildSnapshot().playerPos;
+            return Math.hypot(p.x - start.x, p.z - start.z);
+          }, before.playerPos),
+        { timeout: 4000 }
+      )
+      .toBeGreaterThan(1.2);
     await page.keyboard.press('Space');
     await page.waitForTimeout(200);
     await page.keyboard.up('KeyW');

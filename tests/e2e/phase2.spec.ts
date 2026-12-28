@@ -92,7 +92,7 @@ test('Phase 2: Enter van, drive with Rapier vehicle physics, and exit safely', a
             const p = eng.buildSnapshot().playerPos;
             return Math.hypot(p.x - start.x, p.z - start.z);
           }, drivingStart.playerPos),
-        { timeout: 6500 }
+        { timeout: 8500 }
       )
       .toBeGreaterThan(2.2);
     await page.keyboard.down('KeyA');

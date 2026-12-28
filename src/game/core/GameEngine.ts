@@ -481,7 +481,7 @@ export class GameEngine {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const rawDt = Math.min(0.1, Math.max(0.001, (nowMs - this.lastTimeMs) / 1000));
+    const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastTimeMs) / 1000));
     this.lastTimeMs = nowMs;
 
     let physicsMs = 0;
@@ -523,6 +523,9 @@ export class GameEngine {
       this.accumulator += rawDt;
       let subSteps = 0;
       while (this.accumulator >= FIXED_DT && subSteps < 6) {
+        this.player.capturePrevTransform();
+        this.van.capturePrevTransform();
+
         if (this.mode === 'walking') {
           this.player.step(FIXED_DT, {
             moveX: inputState.moveX,
@@ -545,16 +548,23 @@ export class GameEngine {
         }
         inputState.jumpPressed = false;
         physicsMs += this.physics.step();
-        this.van.syncVisuals();
         this.packages.step(FIXED_DT, nowMs, this.player, this.van, this.cargoBay);
+
+        this.player.captureCurrTransform();
+        this.van.captureCurrTransform();
+
         this.accumulator -= FIXED_DT;
         subSteps += 1;
       }
 
+      const alpha = clamp(this.accumulator / FIXED_DT, 0, 1);
+      this.player.applyInterpolatedPose(alpha);
+      this.van.applyInterpolatedPose(alpha);
+
       const activeFocus =
         this.mode === 'driving'
-          ? this.van.getPosition(this.vanPosScratch)
-          : this.player.getPosition(this.playerPosScratch);
+          ? this.van.getInterpolatedPosition(this.vanPosScratch)
+          : this.player.getInterpolatedPosition(this.playerPosScratch);
 
       const prevTarget = this.missions.getCurrentTargetSpot()?.id ?? null;
       this.missions.step(rawDt, activeFocus);
@@ -596,12 +606,14 @@ export class GameEngine {
     } else {
       this.input.consumeState();
       this.accumulator = 0;
+      this.player.applyInterpolatedPose(1);
+      this.van.applyInterpolatedPose(1);
     }
 
     const focusPos =
       this.mode === 'driving'
-        ? this.van.getPosition(this.vanPosScratch)
-        : this.player.getPosition(this.playerPosScratch);
+        ? this.van.getInterpolatedPosition(this.vanPosScratch)
+        : this.player.getInterpolatedPosition(this.playerPosScratch);
 
     this.cameraCtrl.update(
       this.renderer.camera,

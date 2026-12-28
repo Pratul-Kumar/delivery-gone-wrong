@@ -62,6 +62,19 @@ export class VanVehicle {
   private readonly scratchForward = new THREE.Vector3();
   private readonly scratchPos = new THREE.Vector3();
 
+  private readonly prevPosition = new THREE.Vector3();
+  private readonly currPosition = new THREE.Vector3();
+  private readonly interpPosition = new THREE.Vector3();
+  private readonly prevRotation = new THREE.Quaternion();
+  private readonly currRotation = new THREE.Quaternion();
+  private readonly interpRotation = new THREE.Quaternion();
+  private readonly prevWheelSusp = [SUSPENSION_REST, SUSPENSION_REST, SUSPENSION_REST, SUSPENSION_REST];
+  private readonly currWheelSusp = [SUSPENSION_REST, SUSPENSION_REST, SUSPENSION_REST, SUSPENSION_REST];
+  private readonly prevWheelSteer = [0, 0, 0, 0];
+  private readonly currWheelSteer = [0, 0, 0, 0];
+  private readonly prevWheelSpin = [0, 0, 0, 0];
+  private readonly currWheelSpin = [0, 0, 0, 0];
+
   constructor(
     physics: PhysicsWorld,
     scene: THREE.Scene,
@@ -218,23 +231,58 @@ export class VanVehicle {
     this.syncVisuals();
   }
 
-  syncVisuals(): void {
+  capturePrevTransform(): void {
+    this.prevPosition.copy(this.currPosition);
+    this.prevRotation.copy(this.currRotation);
+    for (let i = 0; i < 4; i++) {
+      this.prevWheelSusp[i] = this.currWheelSusp[i]!;
+      this.prevWheelSteer[i] = this.currWheelSteer[i]!;
+      this.prevWheelSpin[i] = this.currWheelSpin[i]!;
+    }
+  }
+
+  captureCurrTransform(): void {
     const t = this.chassis.translation();
     const r = this.chassis.rotation();
-    this.mesh.root.position.set(t.x, t.y, t.z);
-    this.mesh.root.quaternion.set(r.x, r.y, r.z, r.w);
+    this.currPosition.set(t.x, t.y, t.z);
+    this.currRotation.set(r.x, r.y, r.z, r.w);
+    for (let i = 0; i < 4; i++) {
+      this.currWheelSusp[i] = this.controller.wheelSuspensionLength(i) ?? SUSPENSION_REST;
+      this.currWheelSteer[i] = this.controller.wheelSteering(i) ?? 0;
+      this.currWheelSpin[i] = this.controller.wheelRotation(i) ?? 0;
+    }
+  }
+
+  applyInterpolatedPose(alpha: number): void {
+    this.interpPosition.lerpVectors(this.prevPosition, this.currPosition, alpha);
+    this.interpRotation.slerpQuaternions(this.prevRotation, this.currRotation, alpha);
+    this.mesh.root.position.copy(this.interpPosition);
+    this.mesh.root.quaternion.copy(this.interpRotation);
 
     for (let i = 0; i < 4; i++) {
       const layout = WHEEL_LAYOUT[i]!;
       const visual = this.mesh.wheels[i]!;
-      const suspLen = this.controller.wheelSuspensionLength(i) ?? SUSPENSION_REST;
-      const steer = this.controller.wheelSteering(i) ?? 0;
-      const rot = this.controller.wheelRotation(i) ?? 0;
+      const suspLen =
+        this.prevWheelSusp[i]! + (this.currWheelSusp[i]! - this.prevWheelSusp[i]!) * alpha;
+      const steer =
+        this.prevWheelSteer[i]! + (this.currWheelSteer[i]! - this.prevWheelSteer[i]!) * alpha;
+      const rot =
+        this.prevWheelSpin[i]! + (this.currWheelSpin[i]! - this.prevWheelSpin[i]!) * alpha;
 
       visual.steerPivot.position.set(layout.x, layout.y - suspLen, layout.z);
       visual.steerPivot.rotation.y = steer;
       visual.spinGroup.rotation.x = rot;
     }
+  }
+
+  getInterpolatedPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    return out.copy(this.interpPosition);
+  }
+
+  syncVisuals(): void {
+    this.captureCurrTransform();
+    this.capturePrevTransform();
+    this.applyInterpolatedPose(1);
   }
 
   isOverturned(): boolean {
