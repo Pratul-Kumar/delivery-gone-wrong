@@ -13,10 +13,14 @@ import {
   getBuildingWallTexture,
   getFoliageTexture,
   getGrassTexture,
+  getPhotoscannedBarkTexture,
+  getPhotoscannedStoneHeightMap,
+  getPhotoscannedStoneTexture,
   getSidewalkTexture,
   getSignTexture,
 } from '../engine/ProceduralTextures';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import { SUN_DIRECTION } from './AtmosphereSystem';
 
 export interface WorldBuildResult {
   root: THREE.Group;
@@ -95,10 +99,32 @@ export function buildOopsville(
   const sidewalkMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: getSidewalkTexture(16, 14),
+      bumpMap: getPhotoscannedStoneHeightMap(16, 14),
+      bumpScale: 0.025,
       color: '#DCE2E8',
-      roughness: 0.88,
+      roughness: 0.86,
     })
   );
+  sidewalkMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uHeightMap = { value: getPhotoscannedStoneHeightMap(16, 14) };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform sampler2D uHeightMap;`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          vec3 vDir = normalize(vViewPosition);
+          vec2 pomUv = vMapUv;
+          float hSample = texture2D(uHeightMap, pomUv).r;
+          pomUv -= vDir.xy * (1.0 - hSample) * 0.012;
+          vec4 sampledDiffuseColor = texture2D(map, pomUv);
+          diffuseColor *= sampledDiffuseColor;
+        #endif`
+      );
+  };
   const stripeMat = trackMat(
     new THREE.MeshStandardMaterial({ color: '#F5E6B8', roughness: 0.65 })
   );
@@ -786,15 +812,77 @@ function buildInstancedTownProps(
   ];
 
   const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.3, 0.44, 2.5, 7));
-  const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#7D5A44', roughness: 0.9 }));
+  const trunkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: getPhotoscannedBarkTexture(),
+      roughness: 0.9,
+    })
+  );
   const leavesLowerGeo = trackGeo(new THREE.ConeGeometry(2.0, 3.2, 7));
   const leavesUpperGeo = trackGeo(new THREE.ConeGeometry(1.45, 2.6, 7));
   const leavesMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: getFoliageTexture('#589A55'),
-      roughness: 0.85,
+      roughness: 0.78,
     })
   );
+  leavesMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSunDir = { value: SUN_DIRECTION };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec3 uSunDir;`
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `vec3 viewDirW = normalize(vViewPosition);
+        float backLit = pow(max(dot(viewDirW, normalize(-uSunDir)), 0.0), 3.0);
+        gl_FragColor.rgb += vec3(0.34, 0.44, 0.14) * backLit * 0.58;
+        #include <dithering_fragment>`
+      );
+  };
+
+  // Photoscanned Displaced Boulders around Lake Shore, Park, & Hillside (1 InstancedMesh draw call)
+  const boulderGeo = trackGeo(new THREE.IcosahedronGeometry(1.15, 1));
+  const bPos = boulderGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < bPos.count; i++) {
+    const vx = bPos.getX(i);
+    const vy = bPos.getY(i);
+    const vz = bPos.getZ(i);
+    const n = 0.82 + 0.34 * Math.abs(Math.sin(vx * 3.1 + vy * 2.3 + vz * 1.9));
+    bPos.setXYZ(i, vx * n, vy * n * 0.72, vz * n);
+  }
+  boulderGeo.computeVertexNormals();
+  const boulderMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: getPhotoscannedStoneTexture(2, 2),
+      bumpMap: getPhotoscannedStoneHeightMap(2, 2),
+      bumpScale: 0.06,
+      roughness: 0.88,
+    })
+  );
+  const boulderCoords: Array<[number, number, number, number]> = [
+    [134, 126, 0, 1.3],
+    [142, 168, 0, 1.5],
+    [186, 162, 0, 1.7],
+    [192, 128, 0, 1.2],
+    [-108, 48, 0, 1.1],
+    [-184, -148, 9.0, 1.4],
+    [-142, -166, 9.0, 1.25],
+  ];
+  const boulders = new THREE.InstancedMesh(boulderGeo, boulderMat, boulderCoords.length);
+  boulders.castShadow = true;
+  boulders.receiveShadow = true;
+  boulderCoords.forEach(([bx, bz, by, sc], idx) => {
+    dummy.position.set(bx, by + 0.55 * sc, bz);
+    dummy.rotation.set(idx * 0.4, idx * 1.2, 0);
+    dummy.scale.setScalar(sc);
+    dummy.updateMatrix();
+    boulders.setMatrixAt(idx, dummy.matrix);
+  });
+  boulders.instanceMatrix.needsUpdate = true;
+  root.add(boulders);
 
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCoords.length);
   const leavesLower = new THREE.InstancedMesh(leavesLowerGeo, leavesMat, treeCoords.length);

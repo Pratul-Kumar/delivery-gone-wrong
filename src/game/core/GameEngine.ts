@@ -565,7 +565,23 @@ export class GameEngine {
       }
 
       this.markers.update(rawDt);
-      this.particles.update(rawDt);
+      if (this.mode === 'driving') {
+        const vanSpeed = Math.abs(this.van.getSpeedMs());
+        if (vanSpeed > 2.5 && Math.random() < 0.35) {
+          const rear = this.cargoBay.getRearTailgateWorldPos(this.cargoPosScratch);
+          this.particles.emitSmoke(
+            { x: rear.x, y: rear.y - 0.15, z: rear.z },
+            0,
+            0.85,
+            0,
+            vanSpeed > 12 ? 0.72 : 0.48
+          );
+        }
+        this.renderer.setMotionBlur(clamp((vanSpeed - 6) / 18, 0, 1));
+      } else {
+        this.renderer.setMotionBlur(0);
+      }
+      this.particles.update(rawDt, this.renderer.camera.position);
       this.npcs.step(rawDt, activeFocus);
       this.comedyEvents.step(
         rawDt,
@@ -606,7 +622,9 @@ export class GameEngine {
       rawDt,
       this.renderer.renderer,
       this.renderer.scene,
-      this.renderer.camera
+      this.renderer.camera,
+      focusPos.x,
+      focusPos.z
     );
     this.renderer.updateShadowFocus(focusPos.x, focusPos.z, rawDt);
     this.renderer.render();

@@ -5,7 +5,8 @@ import {
   poissonDiscScatter,
   sampleTerrainHeight,
 } from '../../utils/noise';
-import { getFoliageTexture } from '../engine/ProceduralTextures';
+import { getFoliageTexture, getPhotoscannedBarkTexture } from '../engine/ProceduralTextures';
+import { SUN_DIRECTION } from './AtmosphereSystem';
 
 const CHUNK_SIZE = 120;
 const CHUNK_SEGMENTS = 16;
@@ -42,11 +43,30 @@ export class ChunkStreamer {
 
     this.trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 2.6, 6);
     this.canopyGeo = new THREE.ConeGeometry(2.1, 4.4, 7);
-    this.trunkMat = new THREE.MeshStandardMaterial({ color: '#6E4E37', roughness: 0.92 });
+    this.trunkMat = new THREE.MeshStandardMaterial({
+      map: getPhotoscannedBarkTexture(),
+      roughness: 0.92,
+    });
     this.foliageMat = new THREE.MeshStandardMaterial({
       map: getFoliageTexture('#4D8A4A'),
-      roughness: 0.85,
+      roughness: 0.78,
     });
+    this.foliageMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uSunDir = { value: SUN_DIRECTION };
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform vec3 uSunDir;`
+        )
+        .replace(
+          '#include <dithering_fragment>',
+          `vec3 viewDirW = normalize(vViewPosition);
+          float backLit = pow(max(dot(viewDirW, normalize(-uSunDir)), 0.0), 3.0);
+          gl_FragColor.rgb += vec3(0.32, 0.42, 0.12) * backLit * 0.55;
+          #include <dithering_fragment>`
+        );
+    };
   }
 
   setRadius(radius: number): void {

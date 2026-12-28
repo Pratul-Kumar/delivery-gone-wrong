@@ -8,8 +8,17 @@ export class LakeWater {
   private readonly mat: THREE.ShaderMaterial;
   private readonly reflectionTarget: THREE.WebGLRenderTarget;
   private readonly reflectCam = new THREE.PerspectiveCamera();
+  private readonly ripples: THREE.Vector4[] = [
+    new THREE.Vector4(0, 0, -100, 0),
+    new THREE.Vector4(0, 0, -100, 0),
+    new THREE.Vector4(0, 0, -100, 0),
+    new THREE.Vector4(0, 0, -100, 0),
+  ];
+  private rippleIndex = 0;
+  private ambientRippleTimer = 0;
   private planarEnabled = false;
   private elapsed = 0;
+  private frameCount = 0;
 
   constructor(scene: THREE.Scene, enablePlanar: boolean) {
     this.planarEnabled = enablePlanar;
@@ -32,6 +41,7 @@ export class LakeWater {
         uReflectMap: { value: this.reflectionTarget.texture },
         uUsePlanar: { value: enablePlanar ? 1.0 : 0.0 },
         uRadius: { value: LAKE_RADIUS + 4 },
+        uRipples: { value: this.ripples },
       },
       vertexShader: `
         uniform float uTime;
@@ -56,16 +66,33 @@ export class LakeWater {
         uniform sampler2D uReflectMap;
         uniform float uUsePlanar;
         uniform float uRadius;
+        uniform vec4 uRipples[4];
         varying vec3 vWorldPos;
         varying vec2 vLocalXZ;
 
         void main() {
           vec3 viewDir = normalize(cameraPosition - vWorldPos);
-          // Procedural ripple normal
           float nx = cos(vLocalXZ.x * 0.65 + uTime * 2.1) * 0.09;
           float nz = sin(vLocalXZ.y * 0.7 + uTime * 1.7) * 0.09;
-          vec3 normal = normalize(vec3(nx, 1.0, nz));
 
+          // Interactive concentric ring ripple simulation
+          float rippleGlow = 0.0;
+          for (int i = 0; i < 4; i++) {
+            vec4 r = uRipples[i];
+            float age = uTime - r.z;
+            if (age > 0.0 && age < 4.5 && r.w > 0.0) {
+              vec2 dVec = vLocalXZ - r.xy;
+              float dLen = length(dVec) + 0.001;
+              float ringR = age * 7.5;
+              float band = exp(-abs(dLen - ringR) * 0.85) * exp(-age * 0.65) * r.w;
+              float waveSlope = sin((dLen - ringR) * 3.8) * band;
+              nx += (dVec.x / dLen) * waveSlope * 0.35;
+              nz += (dVec.y / dLen) * waveSlope * 0.35;
+              rippleGlow += band * 0.25;
+            }
+          }
+
+          vec3 normal = normalize(vec3(nx, 1.0, nz));
           float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 3.0);
           float dist = length(vLocalXZ);
           float shore = smoothstep(uRadius * 0.72, uRadius, dist);
@@ -85,9 +112,9 @@ export class LakeWater {
           float spec = pow(max(dot(normal, halfVec), 0.0), 90.0);
           col += vec3(1.0, 0.86, 0.62) * spec * 1.25;
 
-          // Subtle shoreline foam ring
+          // Shoreline + ripple crest foam
           float foam = smoothstep(uRadius - 2.2, uRadius - 0.3, dist) * (0.5 + 0.5 * sin(dist * 2.5 - uTime * 2.5));
-          col = mix(col, vec3(0.95, 0.96, 0.98), foam * 0.45);
+          col = mix(col, vec3(0.95, 0.96, 0.98), clamp(foam * 0.45 + rippleGlow, 0.0, 0.85));
 
           gl_FragColor = vec4(col, 0.9);
         }
@@ -99,6 +126,14 @@ export class LakeWater {
     scene.add(this.mesh);
   }
 
+  spawnRipple(worldX: number, worldZ: number, strength = 1.0): void {
+    const lx = worldX - LAKE_CENTER.x;
+    const lz = worldZ - LAKE_CENTER.z;
+    if (Math.hypot(lx, lz) > LAKE_RADIUS + 2) return;
+    this.ripples[this.rippleIndex]!.set(lx, lz, this.elapsed, strength);
+    this.rippleIndex = (this.rippleIndex + 1) % this.ripples.length;
+  }
+
   setPlanarEnabled(enabled: boolean): void {
     this.planarEnabled = enabled;
     this.mat.uniforms.uUsePlanar!.value = enabled ? 1.0 : 0.0;
@@ -108,18 +143,36 @@ export class LakeWater {
     dt: number,
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
-    mainCamera: THREE.PerspectiveCamera
+    mainCamera: THREE.PerspectiveCamera,
+    focusX?: number,
+    focusZ?: number
   ): void {
     this.elapsed += dt;
+    this.frameCount += 1;
     this.mat.uniforms.uTime!.value = this.elapsed;
 
-    // Only render planar reflection pass on High preset when near the lake
-    if (this.planarEnabled) {
+    // Periodic ambient raindrop/fish ripples
+    this.ambientRippleTimer += dt;
+    if (this.ambientRippleTimer >= 1.35) {
+      this.ambientRippleTimer = 0;
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * (LAKE_RADIUS * 0.75);
+      this.spawnRipple(LAKE_CENTER.x + Math.cos(a) * r, LAKE_CENTER.z + Math.sin(a) * r, 0.7);
+    }
+
+    if (focusX !== undefined && focusZ !== undefined && this.frameCount % 12 === 0) {
+      if (Math.hypot(focusX - LAKE_CENTER.x, focusZ - LAKE_CENTER.z) < LAKE_RADIUS) {
+        this.spawnRipple(focusX, focusZ, 1.15);
+      }
+    }
+
+    // Only render planar reflection pass on High preset when near the lake (throttled every 2nd frame)
+    if (this.planarEnabled && this.frameCount % 2 === 0) {
       const dist = Math.hypot(
         mainCamera.position.x - LAKE_CENTER.x,
         mainCamera.position.z - LAKE_CENTER.z
       );
-      if (dist < 190) {
+      if (dist < 160) {
         this.mesh.visible = false;
         this.reflectCam.copy(mainCamera);
         this.reflectCam.position.y = -mainCamera.position.y - 0.7;

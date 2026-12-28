@@ -308,3 +308,97 @@ export function getAsphaltRoughnessMap(repeatX = 18, repeatY = 2): THREE.CanvasT
     { repeatX, repeatY, srgb: false }
   );
 }
+
+export function getCarFlakeNormalMap(): THREE.CanvasTexture {
+  return getOrCreate(
+    'car-flake-normal',
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = 'rgb(128, 128, 255)';
+      ctx.fillRect(0, 0, w, h);
+      const rand = deterministicRand(707);
+      for (let i = 0; i < 1400; i++) {
+        const nx = Math.floor(110 + rand() * 36);
+        const ny = Math.floor(110 + rand() * 36);
+        ctx.fillStyle = `rgb(${nx}, ${ny}, 255)`;
+        ctx.fillRect(rand() * w, rand() * h, 2, 2);
+      }
+    },
+    { repeatX: 6, repeatY: 6, srgb: false }
+  );
+}
+
+export function getPhotoscannedStoneTexture(repeatX = 4, repeatY = 4): THREE.CanvasTexture {
+  return getOrCreate(
+    `photo-stone:${repeatX}:${repeatY}`,
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#7E848C';
+      ctx.fillRect(0, 0, w, h);
+      const rand = deterministicRand(808);
+      for (let i = 0; i < 480; i++) {
+        const v = Math.floor(92 + rand() * 68);
+        const r = v + Math.floor((rand() - 0.5) * 14);
+        const g = v + Math.floor((rand() - 0.5) * 10);
+        const b = v + Math.floor((rand() - 0.5) * 14);
+        ctx.fillStyle = `rgba(${r},${g},${b},0.65)`;
+        ctx.beginPath();
+        ctx.arc(rand() * w, rand() * h, 2 + rand() * 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Subtle moss / mineral crevices
+      for (let i = 0; i < 45; i++) {
+        ctx.fillStyle = 'rgba(54, 68, 48, 0.25)';
+        ctx.fillRect(rand() * w, rand() * h, 3 + rand() * 6, 2);
+      }
+    },
+    { repeatX, repeatY }
+  );
+}
+
+export function getPhotoscannedStoneHeightMap(repeatX = 4, repeatY = 4): THREE.CanvasTexture {
+  return getOrCreate(
+    `photo-stone-height:${repeatX}:${repeatY}`,
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#707070';
+      ctx.fillRect(0, 0, w, h);
+      const rand = deterministicRand(809);
+      for (let i = 0; i < 220; i++) {
+        const v = Math.floor(110 + rand() * 130);
+        ctx.fillStyle = `rgba(${v},${v},${v},0.55)`;
+        ctx.beginPath();
+        ctx.arc(rand() * w, rand() * h, 3 + rand() * 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    { repeatX, repeatY, srgb: false }
+  );
+}
+
+export function getPhotoscannedBarkTexture(): THREE.CanvasTexture {
+  return getOrCreate('photo-bark', 64, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#6A4B38';
+    ctx.fillRect(0, 0, w, h);
+    const rand = deterministicRand(909);
+    for (let i = 0; i < 160; i++) {
+      const shade = rand() > 0.45 ? 'rgba(42, 28, 20, 0.45)' : 'rgba(138, 102, 76, 0.35)';
+      ctx.fillStyle = shade;
+      ctx.fillRect(rand() * w, rand() * h, 2 + rand() * 3, 10 + rand() * 20);
+    }
+  });
+}
+
+export function getSmokePuffTexture(): THREE.CanvasTexture {
+  return getOrCreate('smoke-puff', 64, 64, (ctx, w, h) => {
+    const grad = ctx.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
+    grad.addColorStop(0, 'rgba(255, 245, 236, 0.9)');
+    grad.addColorStop(0.45, 'rgba(225, 215, 210, 0.52)');
+    grad.addColorStop(1, 'rgba(200, 195, 195, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  });
+}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  getCarFlakeNormalMap,
   getSignTexture,
   getTireTreadTexture,
   getVanPanelTexture,
@@ -33,10 +34,31 @@ export class VanMesh {
     };
 
     const panelTex = getVanPanelTexture('#F5B942', '#4E9ED8');
+    const flakeNormal = getCarFlakeNormalMap();
     const yellowMat = trackMat(
-      new THREE.MeshStandardMaterial({ map: panelTex, roughness: 0.45 })
+      new THREE.MeshPhysicalMaterial({
+        map: panelTex,
+        roughness: 0.34,
+        metalness: 0.24,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.12,
+        clearcoatNormalMap: flakeNormal,
+        clearcoatNormalScale: new THREE.Vector2(0.18, 0.18),
+        envMapIntensity: 1.25,
+      })
     );
-    const blueMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4E9ED8', roughness: 0.5 }));
+    const blueMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: '#4E9ED8',
+        roughness: 0.36,
+        metalness: 0.28,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.14,
+        clearcoatNormalMap: flakeNormal,
+        clearcoatNormalScale: new THREE.Vector2(0.16, 0.16),
+        envMapIntensity: 1.25,
+      })
+    );
     const darkTrimMat = trackMat(new THREE.MeshStandardMaterial({ color: '#222B36', roughness: 0.72 }));
     const chromeMat = trackMat(
       new THREE.MeshStandardMaterial({ color: '#D7E0E8', roughness: 0.3, metalness: 0.45 })

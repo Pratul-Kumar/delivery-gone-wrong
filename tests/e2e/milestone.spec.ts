@@ -143,9 +143,9 @@ test('Phase 4 First Playable Milestone: Accept Mission 1 -> Pickup -> Load -> Dr
   await page.keyboard.press('KeyE');
   await expect(page.getByTestId('carried-package-hud')).toBeVisible({ timeout: 4000 });
 
-  // 7. Walk around the van, then carry package to House #12 porch (-40, -24) & deliver
-  await walkTo(rear.x - 4.0, rear.z, 1.4);
-  await walkTo(rear.x - 4.0, -24, 1.4);
+  // 7. Step back from rear tailgate, walk around the van, then deliver at House #12 (-40, -24)
+  await walkTo(rear.x, rear.z + 3.0, 1.2);
+  await walkTo(rear.x - 4.5, -24, 1.5);
   await walkTo(-40, -24, 2.0, 'Deliver Package');
   await expect(page.getByTestId('interaction-prompt')).toContainText('Deliver Package', { timeout: 5000 });
   await page.keyboard.press('KeyE');
