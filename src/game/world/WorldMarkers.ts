@@ -52,6 +52,8 @@ export class WorldMarkers {
   private readonly crossbarGeo: THREE.BoxGeometry;
   private readonly holoGeo: THREE.PlaneGeometry;
   private readonly bonusArchGeo: THREE.TorusGeometry;
+  private readonly beaconGeo: THREE.ConeGeometry;
+  private readonly beaconArrow: THREE.Mesh;
   private elapsed = 0;
 
   constructor(scene: THREE.Scene) {
@@ -103,13 +105,20 @@ export class WorldMarkers {
     this.crossbar = new THREE.Mesh(this.crossbarGeo, this.archMat);
     this.crossbar.position.set(0, 6.1, 0);
 
+    // 3D directional checkpoint beacon pointing into the gate
+    this.beaconGeo = new THREE.ConeGeometry(1.1, 2.2, 4);
+    this.beaconArrow = new THREE.Mesh(this.beaconGeo, this.archMat);
+    this.beaconArrow.position.set(0, 8.6, 0);
+    this.beaconArrow.rotation.x = Math.PI;
+
     this.group.add(
       this.ringMesh,
       this.beamMesh,
       this.leftPillar,
       this.rightPillar,
       this.crossbar,
-      this.holoPlane
+      this.holoPlane,
+      this.beaconArrow
     );
     this.group.visible = false;
     scene.add(this.group);
@@ -228,6 +237,8 @@ export class WorldMarkers {
     if (this.group.visible) {
       this.ringMesh.scale.set(pulse, 1, pulse);
       this.beamMesh.rotation.y += dt * 1.2;
+      this.beaconArrow.position.y = 8.6 + Math.sin(this.elapsed * 4.0) * 0.65;
+      this.beaconArrow.rotation.y += dt * 2.2;
     }
     if (this.bonusGroup.visible) {
       this.bonusRingMesh.scale.set(pulse * 0.9, 1, pulse * 0.9);
@@ -244,6 +255,7 @@ export class WorldMarkers {
     this.crossbarGeo.dispose();
     this.holoGeo.dispose();
     this.bonusArchGeo.dispose();
+    this.beaconGeo.dispose();
     this.dotGeo.dispose();
     this.chevronTex.dispose();
     this.ringMat.dispose();

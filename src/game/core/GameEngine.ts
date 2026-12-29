@@ -116,7 +116,7 @@ export class GameEngine {
       this.vanStats
     );
     this.renderer.scene.add(this.van.mesh.root);
-    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
+    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], VAN_SPAWN.yaw);
     this.cargoBay = new CargoBay(this.van);
     this.npcs = new NpcManager(this.renderer.scene);
     this.comedyEvents = new ComedyEventManager(this.physics, this.renderer.scene);
@@ -318,7 +318,7 @@ export class GameEngine {
     const started = this.missions.startMission(missionId);
     if (started) {
       this.packages.clearAll();
-      this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
+      this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], VAN_SPAWN.yaw);
       const slotPose = this.cargoBay.getSlotWorldPose(0);
       const pkg = this.packages.spawnPackage(
         started.mission.packageType,
@@ -351,7 +351,7 @@ export class GameEngine {
   }
 
   retryLastMission(): void {
-    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
+    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], VAN_SPAWN.yaw);
     this.acceptMission(this.lastPlayedMissionId);
   }
 
@@ -798,6 +798,7 @@ export class GameEngine {
       focusPos.z
     );
     this.renderer.updateShadowFocus(focusPos.x, focusPos.z, rawDt);
+    this.worldBuild.update(this.lastTimeMs * 0.001);
     this.renderer.render();
     this.perf.recordFrame(rawDt, physicsMs, this.renderer.renderer);
 
@@ -879,6 +880,7 @@ export class GameEngine {
       touchMode: this.touchMode,
       tiltSteerEnabled: this.tiltSteerEnabled,
       vanPos: [focusPos.x, focusPos.z],
+      vanYaw: this.van.getHeadingYaw(),
       perf: this.perf.getMetrics(),
     };
   }

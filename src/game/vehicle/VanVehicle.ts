@@ -298,14 +298,14 @@ export class VanVehicle {
       this.driftChargeSec = 0;
     }
 
-    const speedFactor = Math.min(1, absSpeed / 6.5);
+    const speedFactor = Math.min(1, absSpeed / 5.2);
     const steerSign = this.forwardSpeed >= -0.2 ? 1 : -1;
     const turnRate =
-      (this.drifting ? 2.55 : 1.95) * handlingFactor * speedFactor * steerSign;
+      (this.drifting ? 2.85 : 2.35) * handlingFactor * speedFactor * steerSign;
     this.yaw += (turnInput + wobble * 1.4) * turnRate * dt;
 
-    const targetLateral = this.drifting ? -turnInput * absSpeed * 0.24 : 0;
-    const lateralGrip = (this.drifting ? 4.2 : 11.5) * gripFactor;
+    const targetLateral = this.drifting ? -turnInput * absSpeed * 0.2 : 0;
+    const lateralGrip = (this.drifting ? 5.8 : 16.5) * gripFactor;
     this.lateralSpeed += (targetLateral - this.lateralSpeed) * Math.min(1, lateralGrip * dt);
 
     const sinY = Math.sin(this.yaw);
