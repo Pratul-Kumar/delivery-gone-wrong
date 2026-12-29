@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_VAN_STATS,
   computePlayerModifiers,
   computeVanStatsFromUpgrades,
   getNextUpgradeCost,
   tryPurchaseUpgrade,
 } from '../../src/data/upgrades';
-import { DEFAULT_VAN_STATS } from '../../src/game/vehicle/VanVehicle';
 
 describe('Garage Economy & Upgrade Modifiers', () => {
   it('prevents purchases without sufficient money and blocks maxed tiers', () => {

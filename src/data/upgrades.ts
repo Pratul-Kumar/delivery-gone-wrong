@@ -1,4 +1,20 @@
-import { DEFAULT_VAN_STATS, type VanStats } from '../game/vehicle/VanVehicle';
+export interface VanStats {
+  engineForce: number;
+  maxSpeedMs: number;
+  brakeForce: number;
+  sideFriction: number;
+  suspensionStiffness: number;
+  steerSpeedFactor: number;
+}
+
+export const DEFAULT_VAN_STATS: VanStats = {
+  engineForce: 1850,
+  maxSpeedMs: 27,
+  brakeForce: 52,
+  sideFriction: 5.0,
+  suspensionStiffness: 28,
+  steerSpeedFactor: 1.0,
+};
 
 export type UpgradeId =
   | 'engine'
