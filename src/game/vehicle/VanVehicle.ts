@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CollisionGroup, packCollisionGroups, VEHICLE_COLLISION_GROUPS } from '../physics/CollisionGroups';
-import { getSurfaceHeightAt, TOWN_BOUNDS } from '../world/oopsvilleMap';
+import { getSurfaceHeightAt, sampleSplineSurface, TOWN_BOUNDS } from '../world/oopsvilleMap';
 import { VanMesh } from './VanMesh';
 
 export interface VanDriveInput {
@@ -299,6 +299,8 @@ export class VanVehicle {
       this.driftChargeSec = 0;
     }
 
+    const surface = sampleSplineSurface(this.pos.x, this.pos.z);
+    const surfaceGripScale = surface.onRoad ? 1.12 : 0.78;
     const speedFactor = Math.min(1, absSpeed / 5.2);
     const steerSign = this.forwardSpeed >= -0.2 ? 1 : -1;
     const turnRate =
@@ -306,8 +308,12 @@ export class VanVehicle {
     this.yaw += (turnInput + wobble * 1.4) * turnRate * dt;
 
     const targetLateral = this.drifting ? -turnInput * absSpeed * 0.2 : 0;
-    const lateralGrip = (this.drifting ? 5.8 : 16.5) * gripFactor;
+    const exitRecoveryBoost = !this.drifting && Math.abs(this.lateralSpeed) > 0.35 ? 1.45 : 1.0;
+    const lateralGrip = (this.drifting ? 5.8 : 17.5) * gripFactor * surfaceGripScale * exitRecoveryBoost;
     this.lateralSpeed += (targetLateral - this.lateralSpeed) * Math.min(1, lateralGrip * dt);
+    if (!surface.onRoad && this.grounded && absSpeed > 14) {
+      this.forwardSpeed -= Math.sign(this.forwardSpeed) * 2.4 * dt;
+    }
 
     const sinY = Math.sin(this.yaw);
     const cosY = Math.cos(this.yaw);
@@ -443,14 +449,30 @@ export class VanVehicle {
   }
 
   recoverUpright(): void {
+    const spline = sampleSplineSurface(this.pos.x, this.pos.z);
+    if (!spline.onRoad) {
+      const toRoadX = spline.closestX - this.pos.x;
+      const toRoadZ = spline.closestZ - this.pos.z;
+      const dist = Math.hypot(toRoadX, toRoadZ);
+      if (dist > 0.1) {
+        const step = Math.min(dist, 4.0);
+        this.pos.x += (toRoadX / dist) * step;
+        this.pos.z += (toRoadZ / dist) * step;
+      }
+    }
     const groundY = this.sampleGroundY(this.pos.x, this.pos.y + 4.0, this.pos.z);
-    this.pos.y = groundY + 0.15;
+    this.pos.y = groundY + 0.65;
+    // Align yaw to nearest spline tangent (preserving general heading direction)
+    const dot = Math.sin(this.yaw) * spline.tangentX + Math.cos(this.yaw) * spline.tangentZ;
+    const tx = dot >= 0 ? spline.tangentX : -spline.tangentX;
+    const tz = dot >= 0 ? spline.tangentZ : -spline.tangentZ;
+    this.yaw = Math.atan2(tx, tz);
     this.pitch = 0;
     this.roll = 0;
     this.forwardSpeed *= 0.35;
     this.lateralSpeed = 0;
-    this.verticalVel = 0;
-    this.grounded = true;
+    this.verticalVel = 2.5;
+    this.grounded = false;
     this.capturePrevTransform();
     this.captureCurrTransform();
     this.applyInterpolatedPose(1);

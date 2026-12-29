@@ -137,13 +137,13 @@ export const TOWN_BOUNDS = {
 export const HARBOR_CENTER = { x: 520, z: 455 } as const;
 export const HARBOR_WATER_LEVEL = -0.35;
 
-export const PLAYER_SPAWN = { x: -23.4, y: 1.2, z: 28 };
-// Oriented straight toward m1 Gate 1/4: HQ Plaza Exit ([24, 0.18, 52])
+export const PLAYER_SPAWN = { x: -35.4, y: 1.2, z: 78 };
+// Seated directly on central-s-curve inside HQ bounds, oriented straight toward m1 Gate 1/4 ([24, 0.14, 52])
 export const VAN_SPAWN = {
-  x: -20,
+  x: -32,
   y: 1.0,
-  z: 28,
-  yaw: Math.atan2(24 - -20, 52 - 28),
+  z: 78,
+  yaw: Math.atan2(24 - -32, 52 - 78),
 };
 
 export const DISTRICTS: DistrictBounds[] = [
@@ -457,6 +457,62 @@ export function getSurfaceHeightAt(x: number, z: number): number {
     return bestRoadY;
   }
   return Math.max(0, sampleTerrainHeight(x, z));
+}
+
+export interface SplineSurfaceSample {
+  onRoad: boolean;
+  distFromCenter: number;
+  halfWidth: number;
+  roadY: number;
+  closestX: number;
+  closestZ: number;
+  tangentX: number;
+  tangentZ: number;
+}
+
+export function sampleSplineSurface(x: number, z: number): SplineSurfaceSample {
+  let bestDist = Infinity;
+  let bestRoadY = 0;
+  let bestHalfW = 7;
+  let closestX = x;
+  let closestZ = z;
+  let tangentX = 0;
+  let tangentZ = 1;
+
+  for (let i = 0; i < CORRIDOR_SEGMENTS.length; i++) {
+    const s = CORRIDOR_SEGMENTS[i]!;
+    const abx = s.bx - s.ax;
+    const abz = s.bz - s.az;
+    const lenSq = abx * abx + abz * abz;
+    let proj = 0;
+    if (lenSq > 0.0001) {
+      proj = Math.max(0, Math.min(1, ((x - s.ax) * abx + (z - s.az) * abz) / lenSq));
+    }
+    const px = s.ax + abx * proj;
+    const pz = s.az + abz * proj;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < bestDist) {
+      bestDist = d;
+      bestRoadY = s.ay + (s.by - s.ay) * proj;
+      bestHalfW = s.halfWidth;
+      closestX = px;
+      closestZ = pz;
+      const len = Math.sqrt(lenSq) || 1;
+      tangentX = abx / len;
+      tangentZ = abz / len;
+    }
+  }
+
+  return {
+    onRoad: bestDist <= bestHalfW + 1.0,
+    distFromCenter: bestDist,
+    halfWidth: bestHalfW,
+    roadY: bestRoadY,
+    closestX,
+    closestZ,
+    tangentX,
+    tangentZ,
+  };
 }
 
 export const BUILDINGS: BuildingSpec[] = [
@@ -1012,13 +1068,13 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     missionId: 'm1',
     courseName: 'HQ -> Market Sprint',
     checkpoints: [
-      cpOnSurface('m1-cp1', 'HQ Plaza Exit', 24, 52, 12, { isSectorSplit: true }),
-      cpOnSurface('m1-cp2', 'Central Boulevard', 128, 52, 12),
-      cpOnSurface('m1-cp3', 'Market Corner', 62, -28, 12, { isSectorSplit: true }),
-      cpOnSurface('m1-cp4', 'Residential Approach', -12, -32, 13),
+      cpOnSurface('m1-cp1', 'HQ Plaza Exit', 24, 52, 14, { isSectorSplit: true }),
+      cpOnSurface('m1-cp2', 'Central Boulevard', 128, 52, 14),
+      cpOnSurface('m1-cp3', 'Market Corner', 164, -12, 14, { isSectorSplit: true }),
+      cpOnSurface('m1-cp4', 'Residential Approach', 42, -2, 14),
     ],
     bonusGates: [
-      cpOnSurface('m1-bg1', '+4s Alley Shortcut', 56, 34, 9, { bonusTimeSec: 4, isBonusGate: true }),
+      cpOnSurface('m1-bg1', '+4s Boulevard Boost', 76, 52, 10, { bonusTimeSec: 4, isBonusGate: true }),
     ],
     finalStretchRemainingSec: 18,
   },

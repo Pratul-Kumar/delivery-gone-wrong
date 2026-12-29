@@ -96,7 +96,7 @@ export class ThirdPersonCamera {
     const horizDist = Math.cos(this.orbitPitch) * desiredBaseDist;
     const vertDist = Math.sin(this.orbitPitch) * desiredBaseDist + heightOffset;
 
-    const pivot = new THREE.Vector3(targetPos.x, targetPos.y + (mode === 'driving' ? 1.4 : 1.25), targetPos.z);
+    const pivot = new THREE.Vector3(targetPos.x, targetPos.y + (mode === 'driving' ? 1.85 : 1.25), targetPos.z);
     const desiredCamPos = new THREE.Vector3(
       pivot.x + Math.sin(totalYaw) * horizDist,
       pivot.y + vertDist,
@@ -105,6 +105,7 @@ export class ThirdPersonCamera {
 
     const dir = desiredCamPos.clone().sub(pivot);
     const fullDist = dir.length();
+    const minDist = mode === 'driving' ? 4.25 : 2.6;
     let clampedDist = fullDist;
     if (fullDist > 0.5 && physics) {
       dir.normalize();
@@ -114,16 +115,18 @@ export class ThirdPersonCamera {
         fullDist,
         CAMERA_RAY_GROUPS
       );
-      if (hit !== null && hit < fullDist - 0.5) {
-        clampedDist = Math.max(2.8, hit - 0.45);
+      if (hit !== null && hit < fullDist - 0.35) {
+        clampedDist = Math.max(minDist, hit - 0.55);
       }
     } else if (fullDist > 0.001) {
       dir.normalize();
     }
 
-    const pullInSpeed = clampedDist < this.smoothDistance ? 20 : 8.0;
+    const pullInSpeed = clampedDist < this.smoothDistance ? 32 : 8.5;
     this.smoothDistance += (clampedDist - this.smoothDistance) * dampFactor(pullInSpeed, safeDt);
+    const extraLift = mode === 'driving' ? Math.max(0, (4.8 - this.smoothDistance) * 1.15) : 0;
     const finalDesiredPos = pivot.clone().addScaledVector(dir, this.smoothDistance);
+    finalDesiredPos.y += extraLift;
 
     const posDamp = dampFactor(mode === 'driving' ? 18 : 13, safeDt);
     const lookDamp = dampFactor(mode === 'driving' ? 24 : 16, safeDt);

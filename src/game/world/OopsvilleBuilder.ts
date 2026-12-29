@@ -27,6 +27,7 @@ import {
   TOWN_BOUNDS,
   TRAFFIC_SIGNALS,
   getSurfaceHeightAt,
+  sampleSplineSurface,
   sampleTerrainHeight,
   type BuildingSpec,
   type TrafficSignalSpec,
@@ -203,32 +204,7 @@ export function buildOopsville(
     }
   }
 
-  // City block sidewalk pads
-  const blockPads = [
-    { x: -64, z: -56, w: 108, d: 92 },
-    { x: 64, z: -56, w: 108, d: 92 },
-    { x: -64, z: 50, w: 108, d: 80 },
-    { x: 64, z: 50, w: 108, d: 80 },
-  ];
-  for (const pad of blockPads) {
-    const mesh = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(pad.w, 0.14, pad.d)),
-      sidewalkMat
-    );
-    mesh.position.set(pad.x, 0.07, pad.z);
-    mesh.receiveShadow = true;
-    root.add(mesh);
-    physics.addStaticBox({
-      x: pad.x,
-      y: 0.07,
-      z: pad.z,
-      hx: pad.w / 2,
-      hy: 0.07,
-      hz: pad.d / 2,
-    });
-  }
-
-  // 2b. Curved Banked Asphalt Road Splines (Outer Ring, Mountain Switchbacks, Central S-Curve)
+  // 2b. Curved Banked Asphalt Road Splines (single source of truth for asphalt, curbs, guardrails, and lane lines)
   buildCurvedRoadSplines(root, physics, trackGeo, trackMat, roadMat, sidewalkMat, stripeMatrices);
 
   if (stripeMatrices.length > 0) {
@@ -1020,17 +996,21 @@ function buildInstancedTownProps(
   boulders.instanceMatrix.needsUpdate = true;
   root.add(boulders);
 
-  // Streetlights along main avenues
-  const lampCoords: Array<[number, number]> = [
-    [-82, -9.5],
-    [-32, -9.5],
-    [32, -9.5],
-    [82, -9.5],
-    [-82, 9.5],
-    [32, 9.5],
-    [9.5, -62],
-    [-9.5, 62],
+  // Streetlights anchored outside spline travel lanes
+  const rawLampCoords: Array<[number, number]> = [
+    [-82, -16],
+    [-32, -16],
+    [32, -16],
+    [82, -16],
+    [-82, 16],
+    [32, 16],
+    [16, -62],
+    [-18, 62],
   ];
+  const lampCoords = rawLampCoords.filter(([lx, lz]) => {
+    const s = sampleSplineSurface(lx, lz);
+    return s.distFromCenter >= s.halfWidth + 2.2;
+  });
   const poleGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.16, 5.2, 6));
   const poleMat = trackMat(new THREE.MeshStandardMaterial({ color: '#394652', roughness: 0.5 }));
   const bulbGeo = trackGeo(new THREE.BoxGeometry(0.6, 0.28, 0.6));
@@ -1042,8 +1022,8 @@ function buildInstancedTownProps(
       toneMapped: false,
     })
   );
-  const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampCoords.length);
-  const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, lampCoords.length);
+  const poles = new THREE.InstancedMesh(poleGeo, poleMat, Math.max(1, lampCoords.length));
+  const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, Math.max(1, lampCoords.length));
   poles.castShadow = true;
   lampCoords.forEach(([lx, lz], i) => {
     const ly = getSurfaceHeightAt(lx, lz);
@@ -1059,13 +1039,15 @@ function buildInstancedTownProps(
   });
   poles.instanceMatrix.needsUpdate = true;
   bulbs.instanceMatrix.needsUpdate = true;
-  root.add(poles, bulbs);
+  if (lampCoords.length > 0) {
+    root.add(poles, bulbs);
+  }
 
-  // Parked static sedans
+  // Parked static sedans (clear of spline travel lanes)
   const parkedSpecs: Array<{ x: number; z: number; rotY: number; color: string }> = [
     { x: 21.6, z: 77, rotY: 0, color: '#D95D39' },
     { x: 32.0, z: 77, rotY: Math.PI, color: '#5D8AA8' },
-    { x: -64, z: -13, rotY: Math.PI / 2, color: '#7FB069' },
+    { x: -64, z: -20, rotY: Math.PI / 2, color: '#7FB069' },
   ];
   const carWheelGeo = trackGeo(new THREE.CylinderGeometry(0.35, 0.35, 0.24, 18));
   carWheelGeo.rotateZ(Math.PI / 2);
