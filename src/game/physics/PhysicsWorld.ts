@@ -22,6 +22,7 @@ export class PhysicsWorld {
   readonly rapier: RapierModule;
   readonly world: RAPIER.World;
   readonly eventQueue: RAPIER.EventQueue;
+  private readonly staticColliders: RAPIER.Collider[] = [];
 
   private constructor(rapier: RapierModule) {
     this.rapier = rapier;
@@ -52,7 +53,9 @@ export class PhysicsWorld {
       desc.setRotation(q);
     }
 
-    return this.world.createCollider(desc);
+    const collider = this.world.createCollider(desc);
+    this.staticColliders.push(collider);
+    return collider;
   }
 
   addStaticTrimesh(
@@ -64,7 +67,18 @@ export class PhysicsWorld {
       .setFriction(friction)
       .setRestitution(0.05)
       .setCollisionGroups(WORLD_STATIC_GROUPS);
-    return this.world.createCollider(desc);
+    const collider = this.world.createCollider(desc);
+    this.staticColliders.push(collider);
+    return collider;
+  }
+
+  clearWorldColliders(): void {
+    while (this.staticColliders.length > 0) {
+      const c = this.staticColliders.pop();
+      if (c && this.world.colliders.contains(c.handle)) {
+        this.world.removeCollider(c, false);
+      }
+    }
   }
 
   castWorldRay(
@@ -79,6 +93,7 @@ export class PhysicsWorld {
   }
 
   dispose(): void {
+    this.clearWorldColliders();
     this.eventQueue.free();
     this.world.free();
   }

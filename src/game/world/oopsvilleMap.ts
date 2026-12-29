@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 // ============================================================================
-// Oopsville Unified World Map (3x+ Sculpted Time-Attack Courier Racing Map)
-// Single source of truth for bounds, spawns, terrain heightfield, spline roads,
+// Oopsville Unified World Map (Phase 2 Clean Rebuild — 3x+ Sculpted Racing Map)
+// Single source of truth for bounds, spawns, terrain heightfield, curved splines,
 // districts, buildings, spots, traffic signals, obstacles, NPCs, race courses,
 // and meme stops.
 // ============================================================================
@@ -138,7 +138,7 @@ export const HARBOR_CENTER = { x: 520, z: 455 } as const;
 export const HARBOR_WATER_LEVEL = -0.35;
 
 export const PLAYER_SPAWN = { x: -23.4, y: 1.2, z: 28 };
-// Oriented straight toward m1 Gate 1/4: HQ Plaza Exit ([24, 0.05, 52])
+// Oriented straight toward m1 Gate 1/4: HQ Plaza Exit ([24, 0.18, 52])
 export const VAN_SPAWN = {
   x: -20,
   y: 1.0,
@@ -159,14 +159,8 @@ export const DISTRICTS: DistrictBounds[] = [
   { id: 'mountains', name: 'Oopsville Mountain Rim', minX: -780, maxX: 780, minZ: -750, maxZ: -381 },
 ];
 
-export const ROADS: RoadSegment[] = [
-  { id: 'main-ave', x: 0, z: 0, width: 348, length: 14, axis: 'x', hasCenterLine: true },
-  { id: 'central-st', x: 0, z: 0, width: 14, length: 300, axis: 'z', hasCenterLine: true },
-  { id: 'north-loop', x: 0, z: -148, width: 340, length: 12, axis: 'x', hasCenterLine: true },
-  { id: 'south-loop', x: 0, z: 140, width: 340, length: 12, axis: 'x', hasCenterLine: true },
-  { id: 'west-st', x: -164, z: -4, width: 12, length: 300, axis: 'z', hasCenterLine: true },
-  { id: 'east-st', x: 164, z: -4, width: 12, length: 300, axis: 'z', hasCenterLine: true },
-];
+// All roads are now Catmull-Rom curved splines; empty ROADS kept only for compatibility typing.
+export const ROADS: RoadSegment[] = [];
 
 export const ROAD_SPLINES: RoadSplineSpec[] = [
   {
@@ -200,7 +194,7 @@ export const ROAD_SPLINES: RoadSplineSpec[] = [
     hasGuardrails: true,
     bankStrength: 0.07,
     points: [
-      [-164, 0.06, -24],
+      [-164, 0.14, -24],
       [-232, 4.2, -68],
       [-182, 8.5, -135],
       [-268, 13.2, -198],
@@ -219,19 +213,74 @@ export const ROAD_SPLINES: RoadSplineSpec[] = [
     hasGuardrails: false,
     bankStrength: 0.04,
     points: [
-      [-164, 0.18, 140],
-      [-64, 0.18, 96],
-      [24, 0.18, 52],
-      [128, 0.18, 52],
-      [164, 0.18, 108],
+      [-164, 0.14, 140],
+      [-64, 0.14, 96],
+      [24, 0.14, 52],
+      [128, 0.14, 52],
+      [164, 0.14, 108],
       [265, 0.35, 195],
       [370, 0.48, 228],
       [430, 0.5, 250],
     ],
   },
+  {
+    id: 'market-avenue-spline',
+    name: 'Market & West Avenue',
+    width: 14,
+    closed: false,
+    hasCurbs: true,
+    hasCenterLine: true,
+    hasGuardrails: false,
+    bankStrength: 0.03,
+    points: [
+      [-164, 0.14, -24],
+      [-115, 0.14, -4],
+      [-32, 0.14, 2],
+      [42, 0.14, -2],
+      [115, 0.14, 4],
+      [164, 0.14, -12],
+    ],
+  },
+  {
+    id: 'north-crescent-spline',
+    name: 'North Residential Crescent',
+    width: 13,
+    closed: false,
+    hasCurbs: true,
+    hasCenterLine: true,
+    hasGuardrails: false,
+    bankStrength: 0.03,
+    points: [
+      [-164, 0.14, -24],
+      [-152, 0.14, -128],
+      [-72, 0.14, -148],
+      [0, 0.14, -152],
+      [82, 0.14, -146],
+      [154, 0.14, -118],
+      [164, 0.14, -12],
+      [164, 0.14, 108],
+    ],
+  },
+  {
+    id: 'cross-park-spline',
+    name: 'Central Park & Harbor Connector',
+    width: 13,
+    closed: false,
+    hasCurbs: true,
+    hasCenterLine: true,
+    hasGuardrails: false,
+    bankStrength: 0.03,
+    points: [
+      [0, 0.14, -152],
+      [4, 0.14, -72],
+      [-2, 0.14, 2],
+      [-6, 0.14, 82],
+      [0, 0.14, 146],
+    ],
+  },
 ];
 
-// Precompute dense spline + grid corridor segments so heightfield, colliders, and spawns share exact elevations.
+// Precompute dense spline corridor segments so heightfield, colliders, and spawns share exact elevations.
 interface SplineSegmentSample {
   ax: number;
   az: number;
@@ -246,30 +295,6 @@ const SPLINE_CURVES = new Map<string, THREE.CatmullRomCurve3>();
 const CORRIDOR_SEGMENTS: SplineSegmentSample[] = [];
 
 (() => {
-  for (const r of ROADS) {
-    if (r.axis === 'x') {
-      CORRIDOR_SEGMENTS.push({
-        ax: r.x - r.width * 0.5,
-        az: r.z,
-        ay: 0.03,
-        bx: r.x + r.width * 0.5,
-        bz: r.z,
-        by: 0.03,
-        halfWidth: r.length * 0.5,
-      });
-    } else {
-      CORRIDOR_SEGMENTS.push({
-        ax: r.x,
-        az: r.z - r.length * 0.5,
-        ay: 0.03,
-        bx: r.x,
-        bz: r.z + r.length * 0.5,
-        by: 0.03,
-        halfWidth: r.width * 0.5,
-      });
-    }
-  }
-
   for (const spec of ROAD_SPLINES) {
     const curve = new THREE.CatmullRomCurve3(
       spec.points.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
@@ -354,13 +379,12 @@ function sampleRawTerrainHeight(x: number, z: number): number {
 }
 
 /**
- * Queries nearest road spline/grid elevation and conforms surrounding terrain so
+ * Queries nearest road spline corridor and conforms surrounding terrain so
  * roads NEVER get buried by grass triangles and NEVER float in thin air.
  */
 export function sampleTerrainHeight(x: number, z: number): number {
   const raw = sampleRawTerrainHeight(x, z);
 
-  // Find closest road spline or street corridor
   let bestDist = Infinity;
   let bestRoadY = 0;
   let bestHalfW = 7;
@@ -384,10 +408,9 @@ export function sampleTerrainHeight(x: number, z: number): number {
     }
   }
 
-  // Depress curved spline / hillside roadbeds clearly below pavement across wide shoulder
-  // (> 1.5x terrain triangle span) so grass triangles NEVER bridge over a road deck,
-  // while keeping flat urban valley streets flush at y = 0.
-  const targetBedY = raw === 0 && bestRoadY <= 0.05 ? 0 : bestRoadY - 0.30;
+  // Keep flat urban valley at y = 0, while depressing elevated spline/hillside beds
+  // slightly below the road ribbon across a wide shoulder so grass never pokes through.
+  const targetBedY = raw === 0 && bestRoadY <= 0.16 ? 0 : bestRoadY - 0.30;
   const flatShoulder = bestHalfW + 9.0;
   const blendWidth = 28.0;
   if (bestDist <= flatShoulder) {
@@ -510,7 +533,7 @@ export const BUILDINGS: BuildingSpec[] = [
     id: 'house-14',
     label: 'House #14',
     district: 'residential',
-    x: 30,
+    x: 36,
     z: -38,
     width: 12,
     height: 5.4,
@@ -527,7 +550,7 @@ export const BUILDINGS: BuildingSpec[] = [
     id: 'house-15',
     label: 'House #15',
     district: 'residential',
-    x: 30,
+    x: 36,
     z: -76,
     width: 12,
     height: 5.8,
@@ -565,7 +588,7 @@ export const BUILDINGS: BuildingSpec[] = [
     label: 'Crust & Chaos Bakery',
     district: 'shopping',
     x: 28,
-    z: 30,
+    z: 24,
     width: 14,
     height: 6.2,
     depth: 10,
@@ -582,7 +605,7 @@ export const BUILDINGS: BuildingSpec[] = [
     label: 'Sparky Electronics',
     district: 'shopping',
     x: 62,
-    z: 30,
+    z: 24,
     width: 14,
     height: 6.8,
     depth: 10,
@@ -598,7 +621,7 @@ export const BUILDINGS: BuildingSpec[] = [
     label: 'Bean Spill Cafe',
     district: 'shopping',
     x: 96,
-    z: 30,
+    z: 24,
     width: 13,
     height: 5.8,
     depth: 10,
@@ -615,7 +638,7 @@ export const BUILDINGS: BuildingSpec[] = [
     label: 'Wrench & Duct Tape Garage',
     district: 'garage',
     x: 92,
-    z: 74,
+    z: 84,
     width: 20,
     height: 7.2,
     depth: 14,
@@ -668,8 +691,8 @@ export const BUILDINGS: BuildingSpec[] = [
 
 export const PICKUP_POINTS: ZoneSpot[] = [
   { id: 'pickup-hq', label: 'HQ Loading Dock', district: 'hq', x: -26, y: 0.15, z: 30.5 },
-  { id: 'pickup-bakery', label: 'Bakery Counter', district: 'shopping', x: 28, y: 0.15, z: 18 },
-  { id: 'pickup-tech', label: 'Tech Shop Backroom', district: 'shopping', x: 62, y: 0.15, z: 18 },
+  { id: 'pickup-bakery', label: 'Bakery Counter', district: 'shopping', x: 28, y: 0.15, z: 14 },
+  { id: 'pickup-tech', label: 'Tech Shop Backroom', district: 'shopping', x: 62, y: 0.15, z: 14 },
   { id: 'pickup-construction', label: 'Site Supply Drop', district: 'construction', x: 80, y: 0.15, z: -48 },
 ];
 
@@ -677,8 +700,8 @@ export const CUSTOMER_DESTINATIONS: ZoneSpot[] = [
   { id: 'dest-house-11', label: 'House #11 Porch', district: 'residential', x: -90, y: 0.15, z: -24 },
   { id: 'dest-house-12', label: 'House #12 Porch', district: 'residential', x: -40, y: 0.15, z: -24 },
   { id: 'dest-house-13', label: 'House #13 Porch', district: 'residential', x: -66, y: 0.15, z: -90 },
-  { id: 'dest-house-14', label: 'House #14 Porch', district: 'residential', x: 30, y: 0.15, z: -24 },
-  { id: 'dest-house-15', label: 'House #15 Porch', district: 'residential', x: 30, y: 0.15, z: -90 },
+  { id: 'dest-house-14', label: 'House #14 Porch', district: 'residential', x: 36, y: 0.15, z: -24 },
+  { id: 'dest-house-15', label: 'House #15 Porch', district: 'residential', x: 36, y: 0.15, z: -90 },
   {
     id: 'dest-house-16',
     label: 'Hillside Villa #16',
@@ -687,8 +710,25 @@ export const CUSTOMER_DESTINATIONS: ZoneSpot[] = [
     y: getSurfaceHeightAt(-350, -242) + 0.15,
     z: -242,
   },
-  { id: 'dest-park', label: 'Park Fountain Plaza', district: 'park', x: -92, y: 0.15, z: 62 },
-  { id: 'dest-cafe', label: 'Bean Spill Cafe Patio', district: 'shopping', x: 96, y: 0.15, z: 18 },
+  { id: 'dest-garage', label: 'Garage Bay', district: 'garage', x: 74, y: 0.15, z: 84 },
+  { id: 'dest-cafe', label: 'Bean Spill Cafe', district: 'shopping', x: 96, y: 0.15, z: 14 },
+  { id: 'dest-park', label: 'Park Fountain', district: 'park', x: -92, y: 0.15, z: 54 },
+  {
+    id: 'dest-docks',
+    label: 'Harbor Docks Bay',
+    district: 'docks',
+    x: 294,
+    y: getSurfaceHeightAt(294, 268) + 0.15,
+    z: 268,
+  },
+  {
+    id: 'dest-mountain',
+    label: 'Summit Chalet Deck',
+    district: 'mountains',
+    x: -415,
+    y: getSurfaceHeightAt(-415, -402) + 0.15,
+    z: -402,
+  },
 ];
 
 export function getDistrictNameAt(x: number, z: number): string {
@@ -701,63 +741,63 @@ export function getDistrictNameAt(x: number, z: number): string {
 }
 
 // ============================================================================
-// 7 Cycling Traffic Signals & Intersection Crosswalks
+// Cycling Traffic Signals (7 Intersections)
 // ============================================================================
 
 export const TRAFFIC_SIGNALS: TrafficSignalSpec[] = [
-  { id: 'sig-central', position: [9, getSurfaceHeightAt(9, 9), 9], yaw: 0, cycleSec: 12, phaseOffsetSec: 0, crosswalkWidth: 14 },
-  { id: 'sig-hq-plaza', position: [24, getSurfaceHeightAt(24, 62), 62], yaw: Math.PI / 2, cycleSec: 10, phaseOffsetSec: 2, crosswalkWidth: 14 },
-  { id: 'sig-east-main', position: [173, getSurfaceHeightAt(173, 9), 9], yaw: 0, cycleSec: 12, phaseOffsetSec: 4, crosswalkWidth: 12 },
-  { id: 'sig-west-main', position: [-155, getSurfaceHeightAt(-155, 9), 9], yaw: Math.PI, cycleSec: 12, phaseOffsetSec: 6, crosswalkWidth: 12 },
-  { id: 'sig-north-central', position: [9, getSurfaceHeightAt(9, -139), -139], yaw: Math.PI / 2, cycleSec: 11, phaseOffsetSec: 3, crosswalkWidth: 12 },
-  { id: 'sig-south-central', position: [9, getSurfaceHeightAt(9, 149), 149], yaw: -Math.PI / 2, cycleSec: 11, phaseOffsetSec: 5, crosswalkWidth: 12 },
-  { id: 'sig-harbor-entry', position: [255, getSurfaceHeightAt(255, 190), 190], yaw: 0.65, cycleSec: 12, phaseOffsetSec: 1, crosswalkWidth: 14 },
+  { id: 'sig-central-main', position: [10, getSurfaceHeightAt(10, 10), 10], yaw: 0, cycleSec: 12, phaseOffsetSec: 0, crosswalkWidth: 14 },
+  { id: 'sig-west-main', position: [-156, getSurfaceHeightAt(-156, -16), -16], yaw: Math.PI / 2, cycleSec: 12, phaseOffsetSec: 3, crosswalkWidth: 12 },
+  { id: 'sig-east-main', position: [156, getSurfaceHeightAt(156, -4), -4], yaw: -Math.PI / 2, cycleSec: 12, phaseOffsetSec: 6, crosswalkWidth: 12 },
+  { id: 'sig-north-central', position: [8, getSurfaceHeightAt(8, -144), -144], yaw: Math.PI, cycleSec: 14, phaseOffsetSec: 2, crosswalkWidth: 12 },
+  { id: 'sig-south-central', position: [-12, getSurfaceHeightAt(-12, 138), 138], yaw: 0, cycleSec: 14, phaseOffsetSec: 7, crosswalkWidth: 12 },
+  { id: 'sig-harbor-gate', position: [172, getSurfaceHeightAt(172, 104), 104], yaw: 0.45, cycleSec: 10, phaseOffsetSec: 1, crosswalkWidth: 14 },
+  { id: 'sig-hillside-entry', position: [-156, getSurfaceHeightAt(-156, -32), -32], yaw: Math.PI / 2, cycleSec: 11, phaseOffsetSec: 5, crosswalkWidth: 12 },
 ];
 
 // ============================================================================
-// Collision-Synced Obstacle Layouts (7 types, terrain-conformed)
+// Collision-Synced Obstacles (All 7 Types)
 // ============================================================================
 
 export const OBSTACLE_LAYOUTS: ObstacleLayoutSpec[] = [
   {
     id: 'obs-cone-1',
     type: 'cone_chicane',
-    position: [52, getSurfaceHeightAt(52, 42), 42],
-    yaw: 0.4,
-    width: 3.6,
-    length: 6.5,
-    nearMissRadius: 5.0,
+    position: [52, getSurfaceHeightAt(52, 52), 52],
+    yaw: 0.25,
+    width: 3.4,
+    length: 6.0,
+    nearMissRadius: 4.8,
     boostReward: 10,
     speedPenalty: 0.78,
   },
   {
-    id: 'obs-jersey-1',
+    id: 'obs-barrier-1',
     type: 'jersey_barrier',
-    position: [64, getSurfaceHeightAt(64, 0), 0],
-    yaw: Math.PI / 2,
-    width: 3.8,
+    position: [98, getSurfaceHeightAt(98, 52), 52],
+    yaw: 0.1,
+    width: 3.2,
     length: 1.1,
-    nearMissRadius: 4.8,
+    nearMissRadius: 4.6,
     boostReward: 12,
     speedPenalty: 0.55,
   },
   {
     id: 'obs-bump-1',
     type: 'speed_bump',
-    position: [14, getSurfaceHeightAt(14, 0), 0],
-    yaw: Math.PI / 2,
-    width: 11.0,
-    length: 1.6,
-    nearMissRadius: 4.0,
+    position: [0, getSurfaceHeightAt(0, -48), -48],
+    yaw: 0,
+    width: 9.0,
+    length: 1.4,
+    nearMissRadius: 4.2,
     boostReward: 6,
-    speedPenalty: 0.88,
+    speedPenalty: 0.85,
   },
   {
     id: 'obs-ramp-1',
     type: 'jump_ramp',
-    position: [104, getSurfaceHeightAt(104, 48), 48],
-    yaw: -0.25,
-    width: 5.2,
+    position: [-84, getSurfaceHeightAt(-84, 106), 106],
+    yaw: -0.5,
+    width: 5.4,
     length: 6.0,
     nearMissRadius: 5.5,
     boostReward: 18,
@@ -766,18 +806,18 @@ export const OBSTACLE_LAYOUTS: ObstacleLayoutSpec[] = [
   {
     id: 'obs-puddle-1',
     type: 'puddle_slick',
-    position: [0, getSurfaceHeightAt(0, -68), -68],
+    position: [152, getSurfaceHeightAt(152, -72), -72],
     yaw: 0.2,
-    width: 6.5,
-    length: 5.5,
-    nearMissRadius: 5.5,
+    width: 6.2,
+    length: 5.4,
+    nearMissRadius: 5.0,
     boostReward: 10,
-    speedPenalty: 0.72,
+    speedPenalty: 0.74,
   },
   {
     id: 'obs-parked-1',
     type: 'parked_blocker',
-    position: [-84, getSurfaceHeightAt(-84, 0), 0],
+    position: [-74, getSurfaceHeightAt(-74, 0), 0],
     yaw: Math.PI / 2,
     width: 2.3,
     length: 4.8,
@@ -927,7 +967,7 @@ export const TOWN_NPCS: TownNpcSpec[] = [
 ];
 
 // ============================================================================
-// Race Courses & Checkpoints (Levels 1 - 12, terrain/spline conformed)
+// Race Courses & Checkpoints (Levels 1 - 12, spline & terrain conformed)
 // ============================================================================
 
 export interface RaceCheckpointSpec {
@@ -1017,7 +1057,7 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     missionId: 'm4',
     courseName: 'Wrong Address Bakery Dash',
     checkpoints: [
-      cpOnSurface('m4-cp1', 'Bakery Avenue', 36, 12, 12, { isSectorSplit: true }),
+      cpOnSurface('m4-cp1', 'Bakery Avenue', 42, -2, 12, { isSectorSplit: true }),
       cpOnSurface('m4-cp2', 'North Market', -22, -48, 12),
       cpOnSurface('m4-cp3', 'House #11 Gate', -82, -24, 12, { isSectorSplit: true }),
     ],
@@ -1035,8 +1075,8 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     courseName: 'Construction Iron Dash',
     checkpoints: [
       cpOnSurface('m5-cp1', 'Site Exit', 82, -32, 12, { isSectorSplit: true }),
-      cpOnSurface('m5-cp2', 'East Arterial', 148, -14, 12),
-      cpOnSurface('m5-cp3', 'Shopping Strip', 120, 24, 12, { isSectorSplit: true }),
+      cpOnSurface('m5-cp2', 'East Arterial', 164, -12, 12),
+      cpOnSurface('m5-cp3', 'Shopping Strip', 115, 4, 12, { isSectorSplit: true }),
     ],
     bonusGates: [
       cpOnSurface('m5-bg1', '+5s Steel Shortcut', 96, 8, 9, { bonusTimeSec: 5, isBonusGate: true }),
@@ -1047,13 +1087,13 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     missionId: 'm6',
     courseName: 'Mystery Crate Time Attack',
     checkpoints: [
-      cpOnSurface('m6-cp1', 'West Boulevard', -96, 22, 12, { isSectorSplit: true }),
-      cpOnSurface('m6-cp2', 'West Loop Turn', -164, -76, 13),
-      cpOnSurface('m6-cp3', 'North Ridge', -40, -148, 13, { isSectorSplit: true }),
+      cpOnSurface('m6-cp1', 'West Boulevard', -115, -4, 12, { isSectorSplit: true }),
+      cpOnSurface('m6-cp2', 'West Crescent Turn', -152, -128, 13),
+      cpOnSurface('m6-cp3', 'North Ridge', -72, -148, 13, { isSectorSplit: true }),
       cpOnSurface('m6-cp4', 'House #15 Approach', 28, -110, 12),
     ],
     bonusGates: [
-      cpOnSurface('m6-bg1', '+6s North Apex', -108, -148, 9, { bonusTimeSec: 6, isBonusGate: true }),
+      cpOnSurface('m6-bg1', '+6s North Apex', 0, -152, 9, { bonusTimeSec: 6, isBonusGate: true }),
     ],
     finalStretchRemainingSec: 22,
   },
@@ -1061,8 +1101,8 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     missionId: 'm7',
     courseName: 'Cake Emergency Sprint',
     checkpoints: [
-      cpOnSurface('m7-cp1', 'Bakery Launch', 32, 14, 12, { isSectorSplit: true }),
-      cpOnSurface('m7-cp2', 'Central Cross', 0, -42, 12),
+      cpOnSurface('m7-cp1', 'Bakery Launch', 42, -2, 12, { isSectorSplit: true }),
+      cpOnSurface('m7-cp2', 'Central Cross', 4, -72, 12),
       cpOnSurface('m7-cp3', 'North Alley', -14, -108, 12, { isSectorSplit: true }),
       cpOnSurface('m7-cp4', 'Frosting Chicane', -56, -98, 12),
     ],
@@ -1077,7 +1117,7 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     checkpoints: [
       cpOnSurface('m8-cp1', 'Construction Launch', 96, -32, 12, { isSectorSplit: true }),
       cpOnSurface('m8-cp2', 'East Harbor Bend', 164, 108, 13),
-      cpOnSurface('m8-cp3', 'South Causeway', -58, 86, 13, { isSectorSplit: true }),
+      cpOnSurface('m8-cp3', 'South Causeway', -64, 96, 13, { isSectorSplit: true }),
       cpOnSurface('m8-cp4', 'Hillside Switchback', -232, -68, 14),
       cpOnSurface('m8-cp5', 'Summit Ridge', -325, -315, 14, { isSectorSplit: true }),
     ],
@@ -1094,7 +1134,7 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
       cpOnSurface('m9-cp1', 'Harbor Approach', 164, 108, 13, { isSectorSplit: true }),
       cpOnSurface('m9-cp2', 'Coastline Sweeper', 265, 195, 14),
       cpOnSurface('m9-cp3', 'Harbor Outer Turn', 430, 250, 15, { isSectorSplit: true }),
-      cpOnSurface('m9-cp4', 'East Straight Return', 164, -108, 13),
+      cpOnSurface('m9-cp4', 'East Straight Return', 154, -118, 13),
     ],
     bonusGates: [
       cpOnSurface('m9-bg1', '+5s Coastline Apex', 370, 228, 10, { bonusTimeSec: 5, isBonusGate: true }),
@@ -1122,7 +1162,7 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
       cpOnSurface('m11-cp1', 'East Ring Entry', 560, 0, 16, { isSectorSplit: true }),
       cpOnSurface('m11-cp2', 'Northeast Rim', 460, -330, 16),
       cpOnSurface('m11-cp3', 'North Ridge Crest', 0, -470, 16, { isSectorSplit: true }),
-      cpOnSurface('m11-cp4', 'North Valley Return', 0, -148, 13),
+      cpOnSurface('m11-cp4', 'North Valley Return', 0, -152, 13),
     ],
     bonusGates: [
       cpOnSurface('m11-bg1', '+6s Ridge Draft', 220, -400, 11, { bonusTimeSec: 6, isBonusGate: true }),
@@ -1233,124 +1273,105 @@ export interface MemeStopSpec {
   radius: number;
   speedMultiplier: number;
   durationSec: number;
-  cargoBounce: number;
-  boostBonus: number;
   timeBonusSec: number;
+  boostBonus: number;
+  cargoBounce: number;
   color: string;
 }
 
 export const MEME_STOPS: MemeStopSpec[] = [
   {
-    id: 'meme-chai-1',
+    id: 'meme-tea-1',
     type: 'tea_break',
-    label: 'Chai Tapri',
-    bannerText: 'CHAI BREAK! Driver slowed for cutting chai (-35% speed)',
-    position: [-56, getSurfaceHeightAt(-56, 14), 14],
-    radius: 5.5,
-    speedMultiplier: 0.62,
+    label: 'Roadside Chai Stall',
+    bannerText: 'CHAI BREAK! Driver slowed for cutting chai (-speed, +2s)',
+    position: [-58, getSurfaceHeightAt(-58, 12), 12],
+    radius: 5.2,
+    speedMultiplier: 0.45,
     durationSec: 2.2,
-    cargoBounce: 4,
-    boostBonus: 18,
-    timeBonusSec: 0,
-    color: '#d97706',
+    timeBonusSec: 2,
+    boostBonus: 12,
+    cargoBounce: 0.08,
+    color: '#F59E0B',
   },
   {
     id: 'meme-khaini-1',
     type: 'khaini_break',
-    label: 'Khaini Corner',
-    bannerText: 'KHAINI BREAK! Brief wobble + steering tug!',
-    position: [42, getSurfaceHeightAt(42, -44), -44],
-    radius: 5.2,
-    speedMultiplier: 0.68,
-    durationSec: 2.0,
-    cargoBounce: 6,
-    boostBonus: 15,
+    label: 'Khaini Break Point',
+    bannerText: 'KHAINI BREAK! Quick roadside wobble',
+    position: [128, getSurfaceHeightAt(128, -22), -22],
+    radius: 5.0,
+    speedMultiplier: 0.55,
+    durationSec: 1.8,
     timeBonusSec: 0,
-    color: '#65a30d',
+    boostBonus: 8,
+    cargoBounce: 0.25,
+    color: '#A855F7',
   },
   {
     id: 'meme-petrol-1',
     type: 'petrol_stop',
-    label: 'Oops Petrol Pump',
-    bannerText: 'PETROL STOP! Nitro refuel +35% boost & +3s!',
-    position: [82, getSurfaceHeightAt(82, 22), 22],
-    radius: 6.0,
+    label: 'Express Petrol Pump',
+    bannerText: 'PETROL TOP-UP! +35 Boost & +3s',
+    position: [92, getSurfaceHeightAt(92, 62), 62],
+    radius: 5.8,
     speedMultiplier: 0.82,
-    durationSec: 1.4,
-    cargoBounce: 2,
-    boostBonus: 35,
+    durationSec: 1.2,
     timeBonusSec: 3,
-    color: '#dc2626',
+    boostBonus: 35,
+    cargoBounce: 0.05,
+    color: '#10B981',
   },
   {
     id: 'meme-pothole-1',
     type: 'pothole_patch',
-    label: 'Fresh Tar Patch',
-    bannerText: 'POTHOLE PATCH! Suspension thud!',
-    position: [-74, getSurfaceHeightAt(-74, -28), -28],
-    radius: 5.0,
-    speedMultiplier: 0.72,
-    durationSec: 1.3,
-    cargoBounce: 11,
-    boostBonus: 8,
-    timeBonusSec: 0,
-    color: '#1e293b',
-  },
-  {
-    id: 'meme-chai-2',
-    type: 'tea_break',
-    label: 'Hillside Chai Stall',
-    bannerText: 'CHAI BREAK! Hot masala chai pit stop!',
-    position: [12, getSurfaceHeightAt(12, -108), -108],
-    radius: 5.5,
-    speedMultiplier: 0.65,
-    durationSec: 2.0,
-    cargoBounce: 4,
-    boostBonus: 20,
-    timeBonusSec: 0,
-    color: '#d97706',
-  },
-  {
-    id: 'meme-pothole-2',
-    type: 'pothole_patch',
-    label: 'Docks Tar Seam',
+    label: 'Fresh Tar Pothole Patch',
     bannerText: 'POTHOLE PATCH! Watch the cargo!',
-    position: [265, getSurfaceHeightAt(265, 195), 195],
-    radius: 5.2,
+    position: [-84, getSurfaceHeightAt(-84, -148), -148],
+    radius: 5.4,
     speedMultiplier: 0.7,
-    durationSec: 1.3,
-    cargoBounce: 12,
-    boostBonus: 10,
+    durationSec: 1.0,
     timeBonusSec: 0,
-    color: '#1e293b',
+    boostBonus: 0,
+    cargoBounce: 1.15,
+    color: '#475569',
+  },
+  {
+    id: 'meme-tea-2',
+    type: 'tea_break',
+    label: 'Hillside Chai Tapri',
+    bannerText: 'MOUNTAIN CHAI! +3s & +18 Boost',
+    position: [-232, getSurfaceHeightAt(-232, -68), -68],
+    radius: 5.6,
+    speedMultiplier: 0.52,
+    durationSec: 2.0,
+    timeBonusSec: 3,
+    boostBonus: 18,
+    cargoBounce: 0.1,
+    color: '#F59E0B',
   },
   {
     id: 'meme-petrol-2',
     type: 'petrol_stop',
-    label: 'Highway Fuel Bay',
-    bannerText: 'PETROL STOP! Full tank boost +40%!',
-    position: [-102, getSurfaceHeightAt(-102, 74), 74],
-    radius: 6.0,
+    label: 'Harbor Fuel Bay',
+    bannerText: 'HARBOR FUEL! +40 Boost & +4s',
+    position: [265, getSurfaceHeightAt(265, 195), 195],
+    radius: 6.2,
     speedMultiplier: 0.85,
-    durationSec: 1.3,
-    cargoBounce: 2,
+    durationSec: 1.1,
+    timeBonusSec: 4,
     boostBonus: 40,
-    timeBonusSec: 3,
-    color: '#dc2626',
+    cargoBounce: 0.05,
+    color: '#10B981',
   },
 ];
 
-export function resolveMemeAudioUrl(slotId: MemeAudioSlotId, basePath?: string): string {
+export function resolveMemeAudioUrl(slotId: MemeAudioSlotId, baseUrl?: string): string {
   const slot = MEME_AUDIO_SLOTS[slotId];
-  const cleanRel = slot.relativePath.replace(/^\.\//, '');
-  if (basePath !== undefined) {
-    const normalized = basePath.endsWith('/') ? basePath : `${basePath}/`;
-    return `${normalized}${cleanRel}`;
+  if (!baseUrl) {
+    return slot.relativePath;
   }
-  if (typeof window !== 'undefined' && window.location?.pathname) {
-    return window.location.pathname.startsWith('/delivery-gone-wrong')
-      ? `/delivery-gone-wrong/${cleanRel}`
-      : `/${cleanRel}`;
-  }
-  return slot.relativePath;
+  const file = slot.relativePath.replace(/^\.\//, '');
+  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  return `${normalizedBase}${file}`;
 }

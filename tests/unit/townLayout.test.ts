@@ -22,7 +22,7 @@ describe('Oopsville Town Layout', () => {
     expect(DISTRICTS.length).toBeGreaterThanOrEqual(10);
     expect(PICKUP_POINTS.length).toBeGreaterThanOrEqual(4);
     expect(CUSTOMER_DESTINATIONS.length).toBeGreaterThanOrEqual(8);
-    expect(ROAD_SPLINES.length).toBe(3);
+    expect(ROAD_SPLINES.length).toBeGreaterThanOrEqual(3);
     expect(TRAFFIC_SIGNALS.length).toBe(7);
     expect(TOWN_NPCS.length).toBeGreaterThanOrEqual(6);
 

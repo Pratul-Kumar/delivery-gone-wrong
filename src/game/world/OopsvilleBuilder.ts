@@ -275,6 +275,7 @@ export function buildOopsville(
     },
     dispose: () => {
       scene.remove(root);
+      physics.clearWorldColliders();
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
     },

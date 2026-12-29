@@ -46,7 +46,7 @@ body,
 .hud-layer {
   position: absolute;
   inset: 0;
-  z-index: 10;
+  z-index: 20;
   pointer-events: none;
   display: flex;
   flex-direction: column;
@@ -239,10 +239,10 @@ body,
 
 .touch-look-zone {
   position: absolute;
-  top: 64px;
+  top: 120px;
   right: 0;
   width: 55%;
-  height: 55%;
+  height: 45%;
   pointer-events: auto;
   touch-action: none;
 }
