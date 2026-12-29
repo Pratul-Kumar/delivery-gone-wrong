@@ -122,7 +122,7 @@ export class ThreeRenderer {
     this.scene.environmentIntensity = 0.85;
 
     const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.2, 540);
+    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.2, 1400);
 
     // Sunset Atmospheric Scattering Sky + Volumetric Clouds
     this.atmosphere = new AtmosphereSystem(this.scene);
