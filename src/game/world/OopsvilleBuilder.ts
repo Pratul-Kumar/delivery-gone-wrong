@@ -233,8 +233,8 @@ export function buildOopsville(
     });
   }
 
-  // 2b. Curved Spline Road (Lakeside Scenic Loop)
-  buildSplineRoad(root, trackGeo, roadMat, stripeMatrices);
+  // 2b. Curved Spline Roads (Lakeside, Mountain Switchback S-Curve, East Valley)
+  buildSplineRoad(root, physics, trackGeo, roadMat, stripeMatrices);
 
   if (stripeMatrices.length > 0) {
     const stripeGeo = trackGeo(new THREE.BoxGeometry(3.4, 0.02, 0.32));
@@ -1169,63 +1169,121 @@ function buildInstancedTownProps(
 
 function buildSplineRoad(
   root: THREE.Group,
+  physics: PhysicsWorld,
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
   roadMat: THREE.Material,
   stripeMatrices: THREE.Matrix4[]
 ): void {
-  const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(124, 0.04, 100),
-    new THREE.Vector3(142, 0.04, 102),
-    new THREE.Vector3(140, 0.04, 128),
-    new THREE.Vector3(114, 0.04, 152),
-    new THREE.Vector3(88, 0.04, 132),
-    new THREE.Vector3(86, 0.04, 100),
-  ]);
+  const curves: Array<{ points: THREE.Vector3[]; width: number; segments: number }> = [
+    // 1. Expanded Lakeside Scenic Curve
+    {
+      width: 12,
+      segments: 52,
+      points: [
+        new THREE.Vector3(164, 0.04, 140),
+        new THREE.Vector3(198, 0.04, 168),
+        new THREE.Vector3(168, 0.04, 212),
+        new THREE.Vector3(112, 0.04, 198),
+        new THREE.Vector3(96, 0.04, 140),
+      ],
+    },
+    // 2. Mountain Switchback S-Curve (climbing from y=0.04 up to y=13.5)
+    {
+      width: 12.5,
+      segments: 64,
+      points: [
+        new THREE.Vector3(-164, 0.05, -24),
+        new THREE.Vector3(-226, 3.8, -58),
+        new THREE.Vector3(-176, 7.6, -112),
+        new THREE.Vector3(-232, 11.2, -166),
+        new THREE.Vector3(-184, 13.5, -206),
+        new THREE.Vector3(-148, 9.0, -172),
+      ],
+    },
+    // 3. East Valley Sweeping Bypass Curve
+    {
+      width: 12,
+      segments: 48,
+      points: [
+        new THREE.Vector3(164, 0.04, -148),
+        new THREE.Vector3(218, 0.04, -116),
+        new THREE.Vector3(226, 0.04, -38),
+        new THREE.Vector3(164, 0.04, 0),
+      ],
+    },
+  ];
 
-  const segments = 48;
-  const halfWidth = 5.5;
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   const right = new THREE.Vector3();
   const dummy = new THREE.Object3D();
 
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
-    const pt = curve.getPointAt(t);
-    const tangent = curve.getTangentAt(t).normalize();
-    right.crossVectors(tangent, up).normalize();
+  for (const spec of curves) {
+    const curve = new THREE.CatmullRomCurve3(spec.points);
+    const halfWidth = spec.width / 2;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
 
-    const lx = pt.x - right.x * halfWidth;
-    const lz = pt.z - right.z * halfWidth;
-    const rx = pt.x + right.x * halfWidth;
-    const rz = pt.z + right.z * halfWidth;
+    for (let i = 0; i <= spec.segments; i++) {
+      const t = i / spec.segments;
+      const pt = curve.getPointAt(t);
+      const tangent = curve.getTangentAt(t).normalize();
+      right.crossVectors(tangent, up).normalize();
 
-    positions.push(lx, 0.045, lz, rx, 0.045, rz);
-    uvs.push(0, t * 8, 1, t * 8);
+      const lx = pt.x - right.x * halfWidth;
+      const lz = pt.z - right.z * halfWidth;
+      const rx = pt.x + right.x * halfWidth;
+      const rz = pt.z + right.z * halfWidth;
 
-    if (i < segments) {
-      const base = i * 2;
-      indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+      positions.push(lx, pt.y, lz, rx, pt.y, rz);
+      uvs.push(0, t * 10, 1, t * 10);
+
+      if (i < spec.segments) {
+        const base = i * 2;
+        indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+      }
+
+      // Add physics support slabs along elevated segments
+      if (i < spec.segments && i % 2 === 0) {
+        const nextPt = curve.getPointAt(Math.min(1, (i + 2) / spec.segments));
+        const midX = (pt.x + nextPt.x) * 0.5;
+        const midY = (pt.y + nextPt.y) * 0.5;
+        const midZ = (pt.z + nextPt.z) * 0.5;
+        const segLen = pt.distanceTo(nextPt);
+        const yaw = Math.atan2(nextPt.x - pt.x, nextPt.z - pt.z);
+        const pitch = -Math.asin(Math.max(-0.6, Math.min(0.6, (nextPt.y - pt.y) / Math.max(0.1, segLen))));
+        if (midY > 0.2) {
+          physics.addStaticBox({
+            x: midX,
+            y: midY - 0.22,
+            z: midZ,
+            hx: halfWidth,
+            hy: 0.22,
+            hz: segLen * 0.58,
+            rotY: yaw,
+            rotX: pitch,
+            friction: 0.95,
+          });
+        }
+      }
+
+      if (i > 2 && i < spec.segments - 2 && i % 3 === 0) {
+        dummy.position.set(pt.x, pt.y + 0.03, pt.z);
+        dummy.rotation.set(0, -Math.atan2(tangent.z, tangent.x), 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        stripeMatrices.push(dummy.matrix.clone());
+      }
     }
 
-    if (i > 2 && i < segments - 2 && i % 3 === 0) {
-      dummy.position.set(pt.x, 0.068, pt.z);
-      dummy.rotation.set(0, -Math.atan2(tangent.z, tangent.x), 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      stripeMatrices.push(dummy.matrix.clone());
-    }
+    const geo = trackGeo(new THREE.BufferGeometry());
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+
+    const splineMesh = new THREE.Mesh(geo, roadMat);
+    splineMesh.receiveShadow = true;
+    root.add(splineMesh);
   }
-
-  const geo = trackGeo(new THREE.BufferGeometry());
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-
-  const splineMesh = new THREE.Mesh(geo, roadMat);
-  splineMesh.receiveShadow = true;
-  root.add(splineMesh);
 }

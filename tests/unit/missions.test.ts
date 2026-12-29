@@ -4,8 +4,8 @@ import { CUSTOMER_DESTINATIONS, PICKUP_POINTS } from '../../src/data/townLayout'
 import { evaluateDelivery, scoreToRating } from '../../src/game/missions/ScoringEngine';
 
 describe('Missions & Scoring Engine', () => {
-  it('defines 8 valid missions referencing real pickup and destination spots', () => {
-    expect(MISSIONS).toHaveLength(8);
+  it('defines 12 valid missions referencing real pickup and destination spots', () => {
+    expect(MISSIONS).toHaveLength(12);
     const pickupIds = new Set(PICKUP_POINTS.map((p) => p.id));
     const destIds = new Set(CUSTOMER_DESTINATIONS.map((d) => d.id));
 

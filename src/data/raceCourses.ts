@@ -141,6 +141,65 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     ],
     finalStretchRemainingSec: 25,
   },
+  m9: {
+    missionId: 'm9',
+    courseName: 'Lakeside Scenic Curve',
+    checkpoints: [
+      { id: 'm9-cp1', label: 'South Loop Entry', position: [120, 0, 140], radius: 12, isSectorSplit: true },
+      { id: 'm9-cp2', label: 'Lakeside Apex', position: [198, 0, 168], radius: 13 },
+      { id: 'm9-cp3', label: 'Harbor Sweeper', position: [168, 0, 212], radius: 13, isSectorSplit: true },
+      { id: 'm9-cp4', label: 'North Return', position: [112, 0, 198], radius: 13 },
+    ],
+    bonusGates: [
+      { id: 'm9-bg1', label: '+5s Lakefront Apex', position: [164, 0, 140], radius: 9, bonusTimeSec: 5, isBonusGate: true },
+    ],
+    finalStretchRemainingSec: 22,
+  },
+  m10: {
+    missionId: 'm10',
+    courseName: 'Mountain Switchback Pass',
+    checkpoints: [
+      { id: 'm10-cp1', label: 'Mountain Base', position: [-164, 0, -24], radius: 13, isSectorSplit: true },
+      { id: 'm10-cp2', label: 'West Hairpin', position: [-226, 3.8, -58], radius: 14 },
+      { id: 'm10-cp3', label: 'Mid-Ridge Bend', position: [-176, 7.6, -112], radius: 14, isSectorSplit: true },
+      { id: 'm10-cp4', label: 'Summit Curve', position: [-232, 11.2, -166], radius: 14 },
+    ],
+    bonusGates: [
+      { id: 'm10-bg1', label: '+6s Summit Boost', position: [-184, 13.5, -206], radius: 10, bonusTimeSec: 6, isBonusGate: true },
+    ],
+    finalStretchRemainingSec: 25,
+  },
+  m11: {
+    missionId: 'm11',
+    courseName: 'East Valley Bypass',
+    checkpoints: [
+      { id: 'm11-cp1', label: 'East Straight', position: [164, 0, 0], radius: 12, isSectorSplit: true },
+      { id: 'm11-cp2', label: 'Valley Sweeper', position: [226, 0, -38], radius: 13 },
+      { id: 'm11-cp3', label: 'North Ridge Turn', position: [218, 0, -116], radius: 13, isSectorSplit: true },
+      { id: 'm11-cp4', label: 'North Ring', position: [64, 0, -148], radius: 12 },
+    ],
+    bonusGates: [
+      { id: 'm11-bg1', label: '+5s Valley Apex', position: [164, 0, -148], radius: 9, bonusTimeSec: 5, isBonusGate: true },
+    ],
+    finalStretchRemainingSec: 22,
+  },
+  m12: {
+    missionId: 'm12',
+    courseName: 'Grand Oopsville Championship',
+    checkpoints: [
+      { id: 'm12-cp1', label: 'South Causeway', position: [96, 0, 140], radius: 13, isSectorSplit: true },
+      { id: 'm12-cp2', label: 'Lakeside Bend', position: [198, 0, 168], radius: 13 },
+      { id: 'm12-cp3', label: 'East Valley Bypass', position: [226, 0, -38], radius: 13, isSectorSplit: true },
+      { id: 'm12-cp4', label: 'North Loop', position: [0, 0, -148], radius: 13 },
+      { id: 'm12-cp5', label: 'Mountain Ascent', position: [-226, 3.8, -58], radius: 14, isSectorSplit: true },
+      { id: 'm12-cp6', label: 'Summit Hairpin', position: [-232, 11.2, -166], radius: 14 },
+    ],
+    bonusGates: [
+      { id: 'm12-bg1', label: '+6s Valley Boost', position: [218, 0, -116], radius: 9, bonusTimeSec: 6, isBonusGate: true },
+      { id: 'm12-bg2', label: '+6s Ridge Boost', position: [-176, 7.6, -112], radius: 9, bonusTimeSec: 6, isBonusGate: true },
+    ],
+    finalStretchRemainingSec: 30,
+  },
 };
 
 export function getRaceCourseForMission(missionId: string): RaceCourseSpec {

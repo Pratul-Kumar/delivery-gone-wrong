@@ -43,24 +43,25 @@ function deterministicRand(seed: number): () => number {
 
 export function getGrassTexture(repeatX = 28, repeatY = 28): THREE.CanvasTexture {
   return getOrCreate(
-    `grass:${repeatX}:${repeatY}`,
-    128,
-    128,
+    `grass2:${repeatX}:${repeatY}`,
+    256,
+    256,
     (ctx, w, h) => {
-      ctx.fillStyle = '#9BC27D';
+      ctx.fillStyle = '#5E8A47';
       ctx.fillRect(0, 0, w, h);
 
-      // Subtle mowed stripe
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
-      ctx.fillRect(0, 0, w / 2, h);
-
       const rand = deterministicRand(101);
-      for (let i = 0; i < 420; i++) {
+      for (let i = 0; i < 1800; i++) {
         const x = rand() * w;
         const y = rand() * h;
-        const shade = rand() > 0.5 ? 'rgba(62, 102, 46, 0.14)' : 'rgba(218, 240, 178, 0.14)';
-        ctx.fillStyle = shade;
-        ctx.fillRect(x, y, 2, 3);
+        const r = rand();
+        ctx.fillStyle =
+          r > 0.65
+            ? 'rgba(134, 178, 92, 0.22)'
+            : r > 0.3
+              ? 'rgba(56, 92, 38, 0.22)'
+              : 'rgba(108, 92, 62, 0.12)';
+        ctx.fillRect(x, y, 2 + Math.floor(rand() * 2), 3);
       }
     },
     { repeatX, repeatY }

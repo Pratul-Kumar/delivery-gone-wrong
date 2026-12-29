@@ -321,7 +321,7 @@ export const App: React.FC = () => {
                 data-testid="continue-button"
                 onClick={() => engine?.continueGame()}
               >
-                Continue Career (${hud.money} · {hud.unlockedMissionIds.length}/8 Races)
+                Continue Career (${hud.money} · {hud.unlockedMissionIds.length}/12 Races)
               </button>
             )}
 
