@@ -196,11 +196,12 @@ export const App: React.FC = () => {
 
           {hud.vanPos && (
             <Minimap
-              vanPos={hud.vanPos}
+              missionId={hud.mission?.missionId ?? 'm1'}
+              vanX={hud.vanPos[0]}
+              vanZ={hud.vanPos[1]}
               vanYaw={hud.vanYaw ?? 0}
-              missionId={hud.mission?.missionId ?? null}
-              checkpointIndex={hud.mission?.checkpointIndex ?? 0}
-              targetPosition={hud.mission?.targetPosition ?? null}
+              activeCheckpointIndex={hud.mission?.checkpointIndex ?? 0}
+              detourActive={hud.mission?.redirected ?? false}
             />
           )}
 

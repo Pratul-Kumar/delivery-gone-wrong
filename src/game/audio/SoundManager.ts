@@ -1,21 +1,4 @@
-export type MemeAudioSlotId =
-  | 'tea_break'
-  | 'khaini_break'
-  | 'petrol_stop'
-  | 'pothole_patch'
-  | 'final_stretch'
-  | 'finish'
-  | 'dnf';
-const MEME_AUDIO_SLOTS: Record<MemeAudioSlotId, { defaultVolume: number }> = {
-  tea_break: { defaultVolume: 0.75 },
-  khaini_break: { defaultVolume: 0.75 },
-  petrol_stop: { defaultVolume: 0.75 },
-  pothole_patch: { defaultVolume: 0.8 },
-  final_stretch: { defaultVolume: 0.85 },
-  finish: { defaultVolume: 0.85 },
-  dnf: { defaultVolume: 0.85 },
-};
-const resolveMemeAudioUrl = (_slotId: MemeAudioSlotId): string => '';
+import { MEME_AUDIO_SLOTS, resolveMemeAudioUrl, type MemeAudioSlotId } from '../world/oopsvilleMap';
 
 export interface AudioSettings {
   muted: boolean;

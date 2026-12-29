@@ -5,10 +5,12 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { QualityPreset } from '../core/GameTypes';
+import {
+  AtmosphereSystem,
+  EVENING_FOG_COLOR,
+  SUN_DIRECTION,
+} from '../world/AtmosphereSystem';
 import { QUALITY_PRESETS } from './QualityPresets';
-
-const EVENING_FOG_COLOR = '#1E293B';
-const SUN_DIRECTION = new THREE.Vector3(0.45, 0.65, 0.6).normalize();
 
 const AtmospherePostShader = {
   uniforms: {
@@ -79,6 +81,7 @@ export class ThreeRenderer {
   readonly sunLight: THREE.DirectionalLight;
   readonly farSunLight: THREE.DirectionalLight;
   readonly hemiLight: THREE.HemisphereLight;
+  readonly atmosphere: AtmosphereSystem;
 
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
@@ -121,6 +124,7 @@ export class ThreeRenderer {
 
     const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(60, aspect, 0.2, 1600);
+    this.atmosphere = new AtmosphereSystem(this.scene);
 
     // Bake initial PMREM environment map for clearcoat & glass reflections (real GPUs & phones)
     if (!swWebGL) {
@@ -265,6 +269,7 @@ export class ThreeRenderer {
   updateShadowFocus(x: number, z: number, dt = 0.016): void {
     this.elapsed += dt;
     this.frameCounter += 1;
+    this.atmosphere.update(dt, x, z);
 
     if (this.postPass) {
       this.postPass.uniforms.uTime!.value = this.elapsed;
@@ -338,6 +343,7 @@ export class ThreeRenderer {
     this.composer?.dispose();
     this.cubeRenderTarget?.dispose();
     this.envRenderTarget?.dispose();
+    this.atmosphere.dispose(this.scene);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

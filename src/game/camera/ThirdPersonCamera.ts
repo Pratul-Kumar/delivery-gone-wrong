@@ -9,7 +9,6 @@ function dampFactor(lambda: number, dt: number): number {
 }
 
 export class ThirdPersonCamera {
-  readonly camera: THREE.PerspectiveCamera;
   private readonly currentPos = new THREE.Vector3(0, 6, 12);
   private readonly currentLook = new THREE.Vector3(0, 1.2, 0);
   private orbitYawOffset = 0;
@@ -18,16 +17,6 @@ export class ThirdPersonCamera {
   private shakeIntensity = 0;
   private currentFov = 62;
   private lastTargetYaw = 0;
-
-  constructor(aspect = 16 / 9) {
-    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.2, 900);
-    this.camera.position.copy(this.currentPos);
-  }
-
-  setAspect(aspect: number): void {
-    this.camera.aspect = aspect;
-    this.camera.updateProjectionMatrix();
-  }
 
   getYaw(): number {
     return this.lastTargetYaw + this.orbitYawOffset;
@@ -51,20 +40,28 @@ export class ThirdPersonCamera {
     this.lastTargetYaw = targetYaw;
     this.orbitYawOffset = 0;
     this.orbitPitch = mode === 'driving' ? 0.22 : 0.24;
-    const baseDist = mode === 'driving' ? 8.0 : 5.2;
+    const baseDist = mode === 'driving' ? 8.2 : 5.2;
     this.smoothDistance = baseDist;
     const heightOffset = mode === 'driving' ? 2.65 : 1.95;
     const totalYaw = targetYaw + Math.PI;
     const horizDist = Math.cos(this.orbitPitch) * baseDist;
     const vertDist = Math.sin(this.orbitPitch) * baseDist + heightOffset;
 
-    const pivot = new THREE.Vector3(targetPos.x, targetPos.y + (mode === 'driving' ? 1.4 : 1.25), targetPos.z);
+    const pivot = new THREE.Vector3(
+      targetPos.x,
+      targetPos.y + (mode === 'driving' ? 1.85 : 1.25),
+      targetPos.z
+    );
     this.currentPos.set(
       pivot.x + Math.sin(totalYaw) * horizDist,
       pivot.y + vertDist,
       pivot.z + Math.cos(totalYaw) * horizDist
     );
-    this.currentLook.set(targetPos.x, targetPos.y + (mode === 'driving' ? 1.35 : 1.25), targetPos.z);
+    this.currentLook.set(
+      targetPos.x,
+      targetPos.y + (mode === 'driving' ? 1.35 : 1.25),
+      targetPos.z
+    );
     this.currentFov = mode === 'driving' ? 62 : 60;
     camera.fov = this.currentFov;
     camera.updateProjectionMatrix();
@@ -85,7 +82,7 @@ export class ThirdPersonCamera {
     this.lastTargetYaw = targetYaw;
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
     const clampedSpeed = Math.max(0, Math.min(130, speedKmh));
-    const desiredBaseDist = mode === 'driving' ? 8.0 + Math.min(2.0, clampedSpeed / 65) : 5.2;
+    const desiredBaseDist = mode === 'driving' ? 8.2 + Math.min(2.0, clampedSpeed / 65) : 5.2;
     const heightOffset = mode === 'driving' ? 2.65 : 1.95;
 
     if (mode === 'driving') {
@@ -96,7 +93,11 @@ export class ThirdPersonCamera {
     const horizDist = Math.cos(this.orbitPitch) * desiredBaseDist;
     const vertDist = Math.sin(this.orbitPitch) * desiredBaseDist + heightOffset;
 
-    const pivot = new THREE.Vector3(targetPos.x, targetPos.y + (mode === 'driving' ? 1.85 : 1.25), targetPos.z);
+    const pivot = new THREE.Vector3(
+      targetPos.x,
+      targetPos.y + (mode === 'driving' ? 1.85 : 1.25),
+      targetPos.z
+    );
     const desiredCamPos = new THREE.Vector3(
       pivot.x + Math.sin(totalYaw) * horizDist,
       pivot.y + vertDist,
@@ -128,17 +129,14 @@ export class ThirdPersonCamera {
     const finalDesiredPos = pivot.clone().addScaledVector(dir, this.smoothDistance);
     finalDesiredPos.y += extraLift;
 
-    const posDamp = dampFactor(mode === 'driving' ? 18 : 13, safeDt);
-    const lookDamp = dampFactor(mode === 'driving' ? 24 : 16, safeDt);
-
-    this.currentPos.lerp(finalDesiredPos, posDamp);
+    this.currentPos.lerp(finalDesiredPos, dampFactor(mode === 'driving' ? 18 : 13, safeDt));
     const lookAhead = mode === 'driving' ? Math.min(3.6, clampedSpeed * 0.032) : 0.4;
     const desiredLook = new THREE.Vector3(
       targetPos.x + Math.sin(targetYaw) * lookAhead,
       targetPos.y + (mode === 'driving' ? 1.35 : 1.25),
       targetPos.z + Math.cos(targetYaw) * lookAhead
     );
-    this.currentLook.lerp(desiredLook, lookDamp);
+    this.currentLook.lerp(desiredLook, dampFactor(mode === 'driving' ? 24 : 16, safeDt));
 
     const targetFov =
       mode === 'driving'
@@ -158,7 +156,6 @@ export class ThirdPersonCamera {
     } else {
       this.shakeIntensity = 0;
     }
-
     camera.lookAt(this.currentLook);
   }
 }
