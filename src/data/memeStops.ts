@@ -88,7 +88,7 @@ export const MEME_STOPS: MemeStopSpec[] = [
     type: 'tea_break',
     label: 'Chai Tapri',
     bannerText: 'CHAI BREAK! Driver slowed for cutting chai (-35% speed)',
-    position: [-26, 0, 18],
+    position: [-56, 0, 14],
     radius: 5.5,
     speedMultiplier: 0.62,
     durationSec: 2.2,

@@ -630,6 +630,11 @@ export class GameEngine {
               },
             }
           );
+          const trafficPush = this.npcs.resolveVanCollision(this.van.getPosition(this.vanPosScratch));
+          if (trafficPush) {
+            this.van.pushOut(trafficPush.dx, trafficPush.dz);
+            this.sound.playCollision(0.45);
+          }
         }
         inputState.jumpPressed = false;
         physicsMs += this.physics.step();

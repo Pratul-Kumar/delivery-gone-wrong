@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CUSTOMER_DESTINATIONS } from '../../data/townLayout';
+import { getCarFlakeNormalMap } from '../engine/ProceduralTextures';
 import { NpcMesh } from './NpcMesh';
 
 export type NpcRole = 'customer' | 'pedestrian' | 'shopkeeper';
@@ -163,10 +164,10 @@ export class NpcManager {
 
   private spawnTrafficCars(): void {
     const loop = [
-      { x: -124, z: -108 },
-      { x: 124, z: -108 },
-      { x: 124, z: 100 },
-      { x: -124, z: 100 },
+      { x: -164, z: -148 },
+      { x: 164, z: -148 },
+      { x: 164, z: 140 },
+      { x: -164, z: 140 },
     ];
     const carColors = ['#E11D48', '#2563EB', '#10B981', '#F59E0B', '#E2E8F0'];
 
@@ -201,9 +202,19 @@ export class NpcManager {
     );
     this.trafficMats.push(glassMat, trimMat, rimMat, headMat, tailMat);
 
+    const flakeNormal = getCarFlakeNormalMap();
     carColors.forEach((col, idx) => {
       const group = new THREE.Group();
-      const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.38, metalness: 0.22 });
+      const bodyMat = new THREE.MeshPhysicalMaterial({
+        color: col,
+        roughness: 0.34,
+        metalness: 0.25,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.1,
+        clearcoatNormalMap: flakeNormal,
+        clearcoatNormalScale: new THREE.Vector2(0.18, 0.18),
+        envMapIntensity: 1.3,
+      });
       this.trafficMats.push(bodyMat);
 
       const chassis = new THREE.Mesh(chassisGeo, bodyMat);
@@ -440,6 +451,19 @@ export class NpcManager {
         }
       }
     }
+  }
+
+  resolveVanCollision(vanPos: THREE.Vector3, minDist = 2.85): { dx: number; dz: number } | null {
+    for (const car of this.trafficCars) {
+      const dx = vanPos.x - car.pos.x;
+      const dz = vanPos.z - car.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < minDist && d > 0.01) {
+        const push = minDist - d;
+        return { dx: (dx / d) * push, dz: (dz / d) * push };
+      }
+    }
+    return null;
   }
 
   dispose(): void {

@@ -57,17 +57,17 @@ export interface DistrictBounds {
 }
 
 export const TOWN_BOUNDS = {
-  minX: -200,
-  maxX: 200,
-  minZ: -190,
-  maxZ: 185,
+  minX: -260,
+  maxX: 260,
+  minZ: -250,
+  maxZ: 245,
 } as const;
 
 export const PLAYER_SPAWN = { x: -23.4, y: 1.2, z: 28 };
 export const VAN_SPAWN = { x: -20, y: 1.0, z: 28 };
 
 export const DISTRICTS: DistrictBounds[] = [
-  { id: 'hillside', name: 'Hillside Road & Villas', minX: -198, maxX: -132, minZ: -182, maxZ: -10 },
+  { id: 'hillside', name: 'Hillside Road & Villas', minX: -256, maxX: -170, minZ: -240, maxZ: -10 },
   { id: 'hq', name: 'Oops Express HQ', minX: -66, maxX: -8, minZ: 8, maxZ: 92 },
   { id: 'park', name: 'Oopsville Public Park', minX: -116, maxX: -67, minZ: 8, maxZ: 92 },
   { id: 'residential', name: 'Residential Neighbourhood', minX: -116, maxX: 56, minZ: -100, maxZ: -8 },
@@ -78,12 +78,12 @@ export const DISTRICTS: DistrictBounds[] = [
 ];
 
 export const ROADS: RoadSegment[] = [
-  { id: 'main-ave', x: 0, z: 0, width: 310, length: 14, axis: 'x', hasCenterLine: true },
-  { id: 'central-st', x: 0, z: 0, width: 14, length: 256, axis: 'z', hasCenterLine: true },
-  { id: 'north-loop', x: 0, z: -108, width: 264, length: 12, axis: 'x', hasCenterLine: true },
-  { id: 'south-loop', x: 0, z: 100, width: 264, length: 12, axis: 'x', hasCenterLine: true },
-  { id: 'west-st', x: -124, z: -4, width: 12, length: 220, axis: 'z', hasCenterLine: true },
-  { id: 'east-st', x: 124, z: -4, width: 12, length: 220, axis: 'z', hasCenterLine: true },
+  { id: 'main-ave', x: 0, z: 0, width: 420, length: 14, axis: 'x', hasCenterLine: true },
+  { id: 'central-st', x: 0, z: 0, width: 14, length: 340, axis: 'z', hasCenterLine: true },
+  { id: 'north-loop', x: 0, z: -148, width: 344, length: 12, axis: 'x', hasCenterLine: true },
+  { id: 'south-loop', x: 0, z: 140, width: 344, length: 12, axis: 'x', hasCenterLine: true },
+  { id: 'west-st', x: -164, z: -4, width: 12, length: 300, axis: 'z', hasCenterLine: true },
+  { id: 'east-st', x: 164, z: -4, width: 12, length: 300, axis: 'z', hasCenterLine: true },
 ];
 
 export const BUILDINGS: BuildingSpec[] = [

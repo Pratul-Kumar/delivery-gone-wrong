@@ -174,13 +174,13 @@ export class ThreeRenderer {
     this.scene.add(this.farSunLight);
     this.scene.add(this.farSunLight.target);
 
-    // Dynamic Reflection CubeCamera (High + hardware GPU)
-    if (initialQuality === 'high' && !this.isSoftwareWebGL()) {
+    // Dynamic Reflection CubeCamera + Post-Processing (Medium & High on hardware GPU)
+    if (initialQuality !== 'low' && !this.isSoftwareWebGL()) {
       this.cubeRenderTarget = new THREE.WebGLCubeRenderTarget(64, {
         generateMipmaps: true,
         minFilter: THREE.LinearMipmapLinearFilter,
       });
-      this.cubeCamera = new THREE.CubeCamera(0.5, 480, this.cubeRenderTarget);
+      this.cubeCamera = new THREE.CubeCamera(0.5, 650, this.cubeRenderTarget);
       this.scene.add(this.cubeCamera);
       this.setupPostProcessing(container.clientWidth, container.clientHeight);
     }
@@ -240,15 +240,15 @@ export class ThreeRenderer {
     this.sunLight.shadow.camera.bottom = -nearD;
     this.sunLight.shadow.camera.updateProjectionMatrix();
     this.sunLight.shadow.radius = cfg.shadowRadius;
-    this.farSunLight.castShadow = preset === 'high' && !this.isSoftwareWebGL();
+    this.farSunLight.castShadow = preset !== 'low' && !this.isSoftwareWebGL();
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.density = this.getFogDensity(preset);
     }
 
-    if (preset === 'high' && !this.composer && !this.isSoftwareWebGL()) {
+    if (preset !== 'low' && !this.composer && !this.isSoftwareWebGL()) {
       const el = this.renderer.domElement;
       this.setupPostProcessing(el.clientWidth || 1280, el.clientHeight || 720);
-    } else if (preset !== 'high' && this.composer) {
+    } else if (preset === 'low' && this.composer) {
       this.composer.dispose();
       this.composer = null;
       this.postPass = null;
@@ -285,8 +285,14 @@ export class ThreeRenderer {
         this.sunWorldScratch.z < 1.0 ? 1.0 : 0.0;
     }
 
-    // Periodic dynamic CubeCamera reflection update (every 24 frames on High hardware GPU)
-    if (this.cubeCamera && this.cubeRenderTarget && this.quality === 'high' && this.frameCounter % 24 === 0) {
+    // Periodic dynamic CubeCamera reflection update (Medium/High hardware GPU)
+    const cubeInterval = this.quality === 'high' ? 18 : 30;
+    if (
+      this.cubeCamera &&
+      this.cubeRenderTarget &&
+      this.quality !== 'low' &&
+      this.frameCounter % cubeInterval === 0
+    ) {
       this.cubeCamera.position.set(x, 3.2, z);
       this.cubeCamera.update(this.renderer, this.scene);
       this.scene.environment = this.cubeRenderTarget.texture;
@@ -326,7 +332,7 @@ export class ThreeRenderer {
   }
 
   render(): void {
-    if (this.composer && this.quality === 'high') {
+    if (this.composer && this.quality !== 'low') {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);

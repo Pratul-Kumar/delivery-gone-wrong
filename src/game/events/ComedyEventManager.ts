@@ -424,6 +424,15 @@ export class ComedyEventManager {
           stool2.position.set(0.7, 0.28, 1.0);
           stall.add(counter, roof, p1, p2, sign, stool1, stool2);
           group.add(stall);
+          this.physics.addStaticBox({
+            x: spec.position[0] + 4.5,
+            y: 1.1,
+            z: spec.position[2],
+            hx: 1.6,
+            hy: 1.1,
+            hz: 0.9,
+            groups: WORLD_STATIC_GROUPS,
+          });
         } else if (spec.type === 'petrol_stop') {
           const canopyMat = new THREE.MeshStandardMaterial({ color: '#F59E0B', roughness: 0.45 });
           const pumpMat = new THREE.MeshStandardMaterial({ color: '#DC2626', roughness: 0.4 });
@@ -450,6 +459,15 @@ export class ComedyEventManager {
           sign.position.set(0, 3.45, 1.62);
           station.add(canopy, col1, col2, pump1, pump2, sign);
           group.add(station);
+          this.physics.addStaticBox({
+            x: spec.position[0] + 5.0,
+            y: 1.5,
+            z: spec.position[2],
+            hx: 2.3,
+            hy: 1.5,
+            hz: 0.9,
+            groups: WORLD_STATIC_GROUPS,
+          });
         } else {
           const boothMat = new THREE.MeshStandardMaterial({ color: '#3F6212', roughness: 0.75 });
           const boothGeo = new THREE.BoxGeometry(2.0, 2.0, 1.4);
@@ -463,6 +481,15 @@ export class ComedyEventManager {
           sign.position.set(0, 2.45, 0.45);
           kiosk.add(booth, sign);
           group.add(kiosk);
+          this.physics.addStaticBox({
+            x: spec.position[0] + 4.2,
+            y: 1.0,
+            z: spec.position[2],
+            hx: 1.0,
+            hy: 1.0,
+            hz: 0.7,
+            groups: WORLD_STATIC_GROUPS,
+          });
         }
       }
 

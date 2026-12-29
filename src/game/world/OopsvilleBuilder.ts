@@ -55,7 +55,7 @@ export function buildOopsville(
       roughness: 0.94,
     })
   );
-  const groundGeo = trackGeo(new THREE.PlaneGeometry(400, 390, 28, 28));
+  const groundGeo = trackGeo(new THREE.PlaneGeometry(540, 530, 32, 32));
   groundGeo.rotateX(-Math.PI / 2);
   const gPos = groundGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < gPos.count; i++) {
@@ -72,30 +72,50 @@ export function buildOopsville(
   groundMesh.receiveShadow = true;
   root.add(groundMesh);
 
-  physics.addStaticBox({ x: 0, y: -1, z: -4, hx: 220, hy: 1, hz: 220, friction: 0.9 });
+  physics.addStaticBox({ x: 0, y: -1, z: -4, hx: 290, hy: 1, hz: 290, friction: 0.9 });
 
   // Boundary invisible walls so player/van never fall off the world
   const wallSpecs = [
-    { x: 0, z: TOWN_BOUNDS.minZ - 3, hx: 210, hz: 2 },
-    { x: 0, z: TOWN_BOUNDS.maxZ + 3, hx: 210, hz: 2 },
-    { x: TOWN_BOUNDS.minX - 3, z: 0, hx: 2, hz: 205 },
-    { x: TOWN_BOUNDS.maxX + 3, z: 0, hx: 2, hz: 205 },
+    { x: 0, z: TOWN_BOUNDS.minZ - 3, hx: 270, hz: 2 },
+    { x: 0, z: TOWN_BOUNDS.maxZ + 3, hx: 270, hz: 2 },
+    { x: TOWN_BOUNDS.minX - 3, z: 0, hx: 2, hz: 265 },
+    { x: TOWN_BOUNDS.maxX + 3, z: 0, hx: 2, hz: 265 },
   ];
   for (const w of wallSpecs) {
     physics.addStaticBox({ x: w.x, y: 5, z: w.z, hx: w.hx, hy: 6, hz: w.hz });
   }
 
-  // 2. Textured PBR Roads & Sidewalk Curbs
+  // 2. Textured PBR + POM Roads & Sidewalk Curbs
   const roadMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: getAsphaltTexture(18, 2),
       bumpMap: getAsphaltBumpMap(18, 2),
-      bumpScale: 0.03,
+      bumpScale: 0.035,
       roughnessMap: getAsphaltRoughnessMap(18, 2),
       color: '#B8C0C8',
-      roughness: 0.88,
+      roughness: 0.86,
     })
   );
+  roadMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRoadHeight = { value: getAsphaltBumpMap(18, 2) };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform sampler2D uRoadHeight;`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          vec3 vDirR = normalize(vViewPosition);
+          vec2 pomRoadUv = vMapUv;
+          float hRoad = texture2D(uRoadHeight, pomRoadUv).r;
+          pomRoadUv -= vDirR.xy * (1.0 - hRoad) * 0.008;
+          vec4 sampledDiffuseColor = texture2D(map, pomRoadUv);
+          diffuseColor *= sampledDiffuseColor;
+        #endif`
+      );
+  };
   const sidewalkMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: getSidewalkTexture(16, 14),
@@ -163,6 +183,29 @@ export function buildOopsville(
         stripeMatrices.push(dummy.matrix.clone());
       }
     }
+  }
+
+  // Sweeping curved road corners + red/white racing curbs on the expanded outer loop
+  const curveCenters: Array<{ x: number; z: number; startAngle: number }> = [
+    { x: -146, z: -130, startAngle: Math.PI },
+    { x: 146, z: -130, startAngle: Math.PI * 1.5 },
+    { x: 146, z: 122, startAngle: 0 },
+    { x: -146, z: 122, startAngle: Math.PI * 0.5 },
+  ];
+  const curveAsphaltGeo = trackGeo(new THREE.RingGeometry(12, 24, 18, 1, 0, Math.PI / 2));
+  curveAsphaltGeo.rotateX(-Math.PI / 2);
+  const curveCurbMat = trackMat(new THREE.MeshStandardMaterial({ color: '#DC2626', roughness: 0.72 }));
+  const curveCurbGeo = trackGeo(new THREE.RingGeometry(24, 25.4, 18, 1, 0, Math.PI / 2));
+  curveCurbGeo.rotateX(-Math.PI / 2);
+  for (const c of curveCenters) {
+    const arc = new THREE.Mesh(curveAsphaltGeo, roadMat);
+    arc.position.set(c.x, 0.032, c.z);
+    arc.rotation.y = c.startAngle;
+    arc.receiveShadow = true;
+    const curb = new THREE.Mesh(curveCurbGeo, curveCurbMat);
+    curb.position.set(c.x, 0.045, c.z);
+    curb.rotation.y = c.startAngle;
+    root.add(arc, curb);
   }
 
   // City block sidewalk pads (raised slightly for curb feel, walkable via autostep)

@@ -210,6 +210,13 @@ export class VanVehicle {
     return out.copy(this.pos);
   }
 
+  pushOut(dx: number, dz: number): void {
+    this.pos.x += dx;
+    this.pos.z += dz;
+    this.forwardSpeed *= 0.5;
+    this.chassis.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z });
+  }
+
   step(dt: number, input: VanDriveInput | null, options: VanStepOptions = {}): void {
     this.elapsedSec += dt;
     const speedMultiplier = options.speedMultiplier ?? 1.0;
@@ -310,30 +317,55 @@ export class VanVehicle {
     let nextZ = this.pos.z + vz * dt;
 
     const moveLen = Math.hypot(vx, vz);
-    if (moveLen > 0.4) {
+    if (moveLen > 0.05) {
       const dirX = vx / moveLen;
       const dirZ = vz / moveLen;
-      const probeDist = 2.45 + moveLen * dt;
-      const hitDist = this.physics.castWorldRay(
-        { x: this.pos.x, y: this.pos.y + 0.85, z: this.pos.z },
+      const stepDist = moveLen * dt;
+      const shape = new this.physics.rapier.Cuboid(0.96, 0.46, 2.15);
+      const shapePos = { x: this.pos.x, y: this.pos.y + 0.76, z: this.pos.z };
+      const shapeRot = {
+        x: 0,
+        y: Math.sin(this.yaw * 0.5),
+        z: 0,
+        w: Math.cos(this.yaw * 0.5),
+      };
+      const hit = this.physics.world.castShape(
+        shapePos,
+        shapeRot,
         { x: dirX, y: 0, z: dirZ },
-        probeDist,
+        shape,
+        0,
+        stepDist + 0.08,
+        true,
+        undefined,
         WORLD_RAY_FILTER
       );
-      if (hitDist !== null && hitDist < probeDist) {
-        const impactSpeed = Math.abs(this.forwardSpeed);
-        nextX = this.pos.x - dirX * 0.25;
-        nextZ = this.pos.z - dirZ * 0.25;
-        this.forwardSpeed *= -0.28;
-        this.lateralSpeed *= 0.4;
-        if (impactSpeed > 6.5) {
-          options.onWallHit?.(impactSpeed);
+      if (hit && hit.time_of_impact <= stepDist + 0.06) {
+        const nx = hit.normal1.x;
+        const nz = hit.normal1.z;
+        const horizN = Math.hypot(nx, nz);
+        // Only block/slide against vertical walls/barriers (ignore flat road ramps)
+        if (horizN > 0.45) {
+          const nrmX = nx / horizN;
+          const nrmZ = nz / horizN;
+          const impactSpeed = Math.abs(this.forwardSpeed);
+          const vn = vx * nrmX + vz * nrmZ;
+          // Push slightly clear of wall and slide along tangent
+          const slideVx = vn < 0 ? vx - vn * nrmX : vx;
+          const slideVz = vn < 0 ? vz - vn * nrmZ : vz;
+          nextX = this.pos.x + slideVx * dt * 0.65 + nrmX * 0.08;
+          nextZ = this.pos.z + slideVz * dt * 0.65 + nrmZ * 0.08;
+          this.forwardSpeed *= 0.45;
+          this.lateralSpeed *= 0.35;
+          if (impactSpeed > 6.5) {
+            options.onWallHit?.(impactSpeed);
+          }
         }
       }
     }
 
-    nextX = Math.max(-194, Math.min(194, nextX));
-    nextZ = Math.max(-184, Math.min(180, nextZ));
+    nextX = Math.max(-252, Math.min(252, nextX));
+    nextZ = Math.max(-242, Math.min(238, nextZ));
 
     const frontProbe = this.sampleGroundY(nextX + sinY * 1.45, this.pos.y + 1.8, nextZ + cosY * 1.45);
     const rearProbe = this.sampleGroundY(nextX - sinY * 1.45, this.pos.y + 1.8, nextZ - cosY * 1.45);
