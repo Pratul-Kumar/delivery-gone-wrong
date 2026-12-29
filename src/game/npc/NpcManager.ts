@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { CUSTOMER_DESTINATIONS } from '../../data/townLayout';
 import { getCarFlakeNormalMap } from '../engine/ProceduralTextures';
+import {
+  createHighPolySedanBodyGeometry,
+  createHighPolySedanGlassGeometry,
+} from '../vehicle/CarGeometry';
 import { NpcMesh } from './NpcMesh';
 
 export type NpcRole = 'customer' | 'pedestrian' | 'shopkeeper';
@@ -171,34 +175,32 @@ export class NpcManager {
     ];
     const carColors = ['#E11D48', '#2563EB', '#10B981', '#F59E0B', '#E2E8F0'];
 
-    const chassisGeo = new THREE.BoxGeometry(1.94, 0.56, 4.1);
-    const hoodGeo = new THREE.BoxGeometry(1.86, 0.22, 1.15);
-    const cabinGeo = new THREE.BoxGeometry(1.66, 0.56, 1.92);
-    const windshieldGeo = new THREE.BoxGeometry(1.52, 0.44, 0.1);
-    const sideWinGeo = new THREE.BoxGeometry(1.7, 0.4, 1.38);
-    const bumperGeo = new THREE.BoxGeometry(2.0, 0.2, 0.2);
+    const sedanBodyGeo = createHighPolySedanBodyGeometry();
+    const sedanGlassGeo = createHighPolySedanGlassGeometry();
+    const bumperGeo = new THREE.BoxGeometry(1.94, 0.18, 0.18);
+    const mirrorGeo = new THREE.BoxGeometry(0.16, 0.12, 0.12);
     const lightGeo = new THREE.BoxGeometry(0.32, 0.14, 0.08);
-    const tireGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.26, 16);
+    const tireGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 20);
     tireGeo.rotateZ(Math.PI / 2);
-    const rimGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.28, 10);
+    const rimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.28, 12);
     rimGeo.rotateZ(Math.PI / 2);
+    const spokeGeo = new THREE.BoxGeometry(0.3, 0.04, 0.045);
 
-    const glassMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.15, metalness: 0.4 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.12, metalness: 0.45 });
     const trimMat = new THREE.MeshStandardMaterial({ color: '#1F2937', roughness: 0.78 });
-    const rimMat = new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.3, metalness: 0.6 });
-    const headMat = new THREE.MeshStandardMaterial({ color: '#FEF9C3', emissive: '#FDE047', emissiveIntensity: 0.8 });
-    const tailMat = new THREE.MeshStandardMaterial({ color: '#DC2626', emissive: '#EF4444', emissiveIntensity: 0.6 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.28, metalness: 0.65 });
+    const headMat = new THREE.MeshStandardMaterial({ color: '#FEF9C3', emissive: '#FDE047', emissiveIntensity: 0.85 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: '#DC2626', emissive: '#EF4444', emissiveIntensity: 0.65 });
 
     this.trafficGeos.push(
-      chassisGeo,
-      hoodGeo,
-      cabinGeo,
-      windshieldGeo,
-      sideWinGeo,
+      sedanBodyGeo,
+      sedanGlassGeo,
       bumperGeo,
+      mirrorGeo,
       lightGeo,
       tireGeo,
-      rimGeo
+      rimGeo,
+      spokeGeo
     );
     this.trafficMats.push(glassMat, trimMat, rimMat, headMat, tailMat);
 
@@ -207,68 +209,62 @@ export class NpcManager {
       const group = new THREE.Group();
       const bodyMat = new THREE.MeshPhysicalMaterial({
         color: col,
-        roughness: 0.34,
-        metalness: 0.25,
+        roughness: 0.32,
+        metalness: 0.28,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.1,
+        clearcoatRoughness: 0.09,
         clearcoatNormalMap: flakeNormal,
         clearcoatNormalScale: new THREE.Vector2(0.18, 0.18),
-        envMapIntensity: 1.3,
+        envMapIntensity: 1.35,
       });
       this.trafficMats.push(bodyMat);
 
-      const chassis = new THREE.Mesh(chassisGeo, bodyMat);
-      chassis.position.set(0, 0.56, 0);
-      chassis.castShadow = true;
-      chassis.receiveShadow = true;
+      const body = new THREE.Mesh(sedanBodyGeo, bodyMat);
+      body.castShadow = true;
+      body.receiveShadow = true;
 
-      const hood = new THREE.Mesh(hoodGeo, bodyMat);
-      hood.position.set(0, 0.82, 1.38);
-      hood.rotation.x = 0.08;
-
-      const cabin = new THREE.Mesh(cabinGeo, bodyMat);
-      cabin.position.set(0, 1.12, -0.15);
-      cabin.castShadow = true;
-
-      const frontWind = new THREE.Mesh(windshieldGeo, glassMat);
-      frontWind.position.set(0, 1.1, 0.82);
-      frontWind.rotation.x = -0.38;
-
-      const rearWind = new THREE.Mesh(windshieldGeo, glassMat);
-      rearWind.position.set(0, 1.1, -1.12);
-      rearWind.rotation.x = 0.35;
-
-      const sideWin = new THREE.Mesh(sideWinGeo, glassMat);
-      sideWin.position.set(0, 1.12, -0.15);
-
+      const glass = new THREE.Mesh(sedanGlassGeo, glassMat);
       const frontBumper = new THREE.Mesh(bumperGeo, trimMat);
-      frontBumper.position.set(0, 0.34, 2.04);
+      frontBumper.position.set(0, 0.34, 2.08);
       const rearBumper = new THREE.Mesh(bumperGeo, trimMat);
-      rearBumper.position.set(0, 0.34, -2.04);
+      rearBumper.position.set(0, 0.34, -2.08);
 
-      group.add(chassis, hood, cabin, frontWind, rearWind, sideWin, frontBumper, rearBumper);
+      group.add(body, glass, frontBumper, rearBumper);
+
+      for (const sx of [-0.94, 0.94]) {
+        const mirror = new THREE.Mesh(mirrorGeo, bodyMat);
+        mirror.position.set(sx, 0.96, 0.62);
+        group.add(mirror);
+      }
 
       for (const sx of [-0.66, 0.66]) {
         const hl = new THREE.Mesh(lightGeo, headMat);
-        hl.position.set(sx, 0.62, 2.05);
+        hl.position.set(sx, 0.6, 2.08);
         const tl = new THREE.Mesh(lightGeo, tailMat);
-        tl.position.set(sx, 0.62, -2.05);
+        tl.position.set(sx, 0.64, -2.08);
         group.add(hl, tl);
       }
 
       const wheels: THREE.Mesh[] = [];
       const wheelCoords: Array<[number, number]> = [
-        [-0.92, 1.28],
-        [0.92, 1.28],
-        [-0.92, -1.28],
-        [0.92, -1.28],
+        [-0.9, 1.32],
+        [0.9, 1.32],
+        [-0.9, -1.32],
+        [0.9, -1.32],
       ];
       for (const [wx, wz] of wheelCoords) {
         const tire = new THREE.Mesh(tireGeo, trimMat);
-        tire.position.set(wx, 0.35, wz);
+        tire.position.set(wx, 0.36, wz);
         tire.castShadow = true;
         const rim = new THREE.Mesh(rimGeo, rimMat);
         tire.add(rim);
+        for (let s = 0; s < 5; s++) {
+          const spoke = new THREE.Mesh(spokeGeo, rimMat);
+          const angle = (s / 5) * Math.PI * 2;
+          spoke.position.set(0, Math.sin(angle) * 0.1, Math.cos(angle) * 0.1);
+          spoke.rotation.x = angle;
+          tire.add(spoke);
+        }
         group.add(tire);
         wheels.push(tire);
       }

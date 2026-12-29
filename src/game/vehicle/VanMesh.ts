@@ -110,72 +110,101 @@ export class VanMesh {
     frame.castShadow = true;
     this.chassisGroup.add(frame);
 
-    // Wheel Arch Fenders
-    for (const side of [-0.95, 0.95]) {
-      for (const wz of [-1.35, 1.35]) {
-        const arch = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.24, 0.92)), darkTrimMat);
-        arch.position.set(side, 0.52, wz);
+    // Curved Wheel Arch Flares (Torus half-rings)
+    const archGeo = trackGeo(new THREE.TorusGeometry(0.46, 0.08, 10, 18, Math.PI));
+    archGeo.rotateY(Math.PI / 2);
+    for (const side of [-0.96, 0.96]) {
+      for (const wz of [-1.36, 1.46]) {
+        const arch = new THREE.Mesh(archGeo, darkTrimMat);
+        arch.position.set(side, 0.42, wz);
         this.chassisGroup.add(arch);
       }
     }
 
-    // Front Cab (+Z is forward)
-    const cabLower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.98, 0.8, 1.55)), yellowMat);
-    cabLower.position.set(0, 0.72, 1.48);
-    cabLower.castShadow = true;
-    cabLower.receiveShadow = true;
-    this.chassisGroup.add(cabLower);
+    // High-Poly Sculpted Beveled Front Cab (+Z is forward)
+    const cabShape = new THREE.Shape();
+    cabShape.moveTo(0.62, 0.34);
+    cabShape.lineTo(2.26, 0.34);
+    cabShape.lineTo(2.34, 0.62);
+    cabShape.lineTo(2.22, 0.98);
+    cabShape.lineTo(1.86, 1.08);
+    cabShape.lineTo(1.62, 1.78);
+    cabShape.lineTo(0.76, 1.84);
+    cabShape.lineTo(0.62, 1.76);
+    cabShape.closePath();
 
-    // Front Nose / Hood + Grille
-    const hood = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 0.56, 0.68)), blueMat);
-    hood.position.set(0, 0.6, 2.02);
-    hood.castShadow = true;
-    this.chassisGroup.add(hood);
+    const cabGeo = trackGeo(
+      new THREE.ExtrudeGeometry(cabShape, {
+        depth: 1.78,
+        bevelEnabled: true,
+        bevelThickness: 0.1,
+        bevelSize: 0.09,
+        bevelSegments: 4,
+        curveSegments: 8,
+      })
+    );
+    cabGeo.translate(0, 0, -0.89);
+    cabGeo.rotateY(-Math.PI / 2);
+    cabGeo.computeVertexNormals();
+    const cabMesh = new THREE.Mesh(cabGeo, yellowMat);
+    cabMesh.castShadow = true;
+    cabMesh.receiveShadow = true;
+    this.chassisGroup.add(cabMesh);
 
-    const grille = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.86, 0.28, 0.08)), chromeMat);
-    grille.position.set(0, 0.58, 2.35);
+    // Sculpted Blue Nose Belt & Chrome Grille Slats
+    const noseBelt = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.94, 0.32, 0.42)), blueMat);
+    noseBelt.position.set(0, 0.72, 2.16);
+    this.chassisGroup.add(noseBelt);
+
+    const grille = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.92, 0.3, 0.1)), darkTrimMat);
+    grille.position.set(0, 0.68, 2.38);
     this.chassisGroup.add(grille);
+    for (const gy of [0.61, 0.68, 0.75]) {
+      const slat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.84, 0.035, 0.12)), chromeMat);
+      slat.position.set(0, gy, 2.38);
+      this.chassisGroup.add(slat);
+    }
 
-    // Cab Upper & Windshield
-    const cabUpper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.88, 0.78, 1.15)), yellowMat);
-    cabUpper.position.set(0, 1.48, 1.24);
-    cabUpper.castShadow = true;
-    this.chassisGroup.add(cabUpper);
-
-    const windshield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.66, 0.58, 0.12)), glassMat);
-    windshield.position.set(0, 1.48, 1.82);
-    windshield.rotation.x = -0.18;
+    // Raked Windshield
+    const windshield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.66, 0.62, 0.1)), glassMat);
+    windshield.position.set(0, 1.44, 1.79);
+    windshield.rotation.x = -0.34;
     this.chassisGroup.add(windshield);
 
-    // Side Cab Windows + Mirrors
+    // Side Cab Windows + Sculpted Mirrors
     for (const side of [-1, 1]) {
-      const sideWin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.52, 0.78)), glassMat);
-      sideWin.position.set(side * 0.94, 1.48, 1.26);
+      const sideWin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.5, 0.74)), glassMat);
+      sideWin.position.set(side * 0.96, 1.42, 1.24);
       this.chassisGroup.add(sideWin);
 
       const mirror = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.2, 0.12)), darkTrimMat);
-      mirror.position.set(side * 1.07, 1.25, 1.68);
+      mirror.position.set(side * 1.1, 1.22, 1.66);
       this.chassisGroup.add(mirror);
     }
 
     // Cab Roof Sign ("OOPS EXPRESS")
     const roofBeacon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.26, 0.28, 0.36)), signMat);
-    roofBeacon.position.set(0, 2.01, 1.3);
+    roofBeacon.position.set(0, 1.98, 1.22);
     roofBeacon.castShadow = true;
     this.chassisGroup.add(roofBeacon);
 
-    // Headlight Lenses & Front Bumper
-    const frontBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.08, 0.22, 0.22)), darkTrimMat);
-    frontBumper.position.set(0, 0.3, 2.34);
+    // Headlight Lenses & Front Bumper + Exhaust Pipe
+    const frontBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.06, 0.22, 0.24)), darkTrimMat);
+    frontBumper.position.set(0, 0.3, 2.35);
     this.chassisGroup.add(frontBumper);
 
-    for (const side of [-0.68, 0.68]) {
-      const housing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.36, 0.24, 0.08)), darkTrimMat);
-      housing.position.set(side, 0.64, 2.33);
+    const exhaust = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 0.35, 10)), chromeMat);
+    exhaust.rotation.x = Math.PI / 2;
+    exhaust.position.set(-0.68, 0.24, -2.36);
+    this.chassisGroup.add(exhaust);
+
+    for (const side of [-0.72, 0.72]) {
+      const housing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.36, 0.22, 0.08)), darkTrimMat);
+      housing.position.set(side, 0.68, 2.35);
       this.chassisGroup.add(housing);
 
-      const headLight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.17, 0.09)), this.headlightMat);
-      headLight.position.set(side, 0.64, 2.35);
+      const headLight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.16, 0.09)), this.headlightMat);
+      headLight.position.set(side, 0.68, 2.37);
       this.chassisGroup.add(headLight);
     }
 

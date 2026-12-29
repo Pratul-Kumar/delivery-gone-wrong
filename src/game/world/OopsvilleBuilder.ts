@@ -20,6 +20,10 @@ import {
   getSignTexture,
 } from '../engine/ProceduralTextures';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import {
+  createHighPolySedanBodyGeometry,
+  createHighPolySedanGlassGeometry,
+} from '../vehicle/CarGeometry';
 import { SHARED_WIND_UNIFORM, SUN_DIRECTION } from './AtmosphereSystem';
 
 export interface WorldBuildResult {
@@ -1118,9 +1122,16 @@ function buildInstancedTownProps(
     { x: 32.0, z: 77, rotY: Math.PI, color: '#5D8AA8' },
     { x: -64, z: -13, rotY: Math.PI / 2, color: '#7FB069' },
   ];
-  const carWheelGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 10));
+  const carWheelGeo = trackGeo(new THREE.CylinderGeometry(0.35, 0.35, 0.24, 18));
   carWheelGeo.rotateZ(Math.PI / 2);
-  const carWheelMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1E2329', roughness: 0.9 }));
+  const carRimGeo = trackGeo(new THREE.CylinderGeometry(0.2, 0.2, 0.26, 12));
+  carRimGeo.rotateZ(Math.PI / 2);
+  const carWheelMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1E2329', roughness: 0.88 }));
+  const carRimMat = trackMat(new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.3, metalness: 0.6 }));
+  const parkedBodyGeo = trackGeo(createHighPolySedanBodyGeometry());
+  const parkedGlassGeo = trackGeo(createHighPolySedanGlassGeometry());
+  const parkedGlassMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.14, metalness: 0.4 }));
+  const parkedBumperGeo = trackGeo(new THREE.BoxGeometry(1.92, 0.18, 0.18));
 
   for (const car of parkedSpecs) {
     const carGroup = new THREE.Group();
@@ -1128,30 +1139,28 @@ function buildInstancedTownProps(
     carGroup.rotation.y = car.rotY;
 
     const body = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.85, 0.82, 3.7)),
-      trackMat(new THREE.MeshStandardMaterial({ color: car.color, roughness: 0.5 }))
+      parkedBodyGeo,
+      trackMat(new THREE.MeshPhysicalMaterial({ color: car.color, roughness: 0.34, metalness: 0.22, clearcoat: 0.9 }))
     );
-    body.position.y = 0.62;
     body.castShadow = true;
     body.receiveShadow = true;
-    carGroup.add(body);
-
-    const cabin = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.58, 0.62, 1.9)),
-      trackMat(new THREE.MeshStandardMaterial({ color: '#CBE4F9', roughness: 0.25, metalness: 0.15 }))
-    );
-    cabin.position.set(0, 1.24, -0.15);
-    cabin.castShadow = true;
-    carGroup.add(cabin);
+    const glass = new THREE.Mesh(parkedGlassGeo, parkedGlassMat);
+    const fb = new THREE.Mesh(parkedBumperGeo, carWheelMat);
+    fb.position.set(0, 0.34, 2.06);
+    const rb = new THREE.Mesh(parkedBumperGeo, carWheelMat);
+    rb.position.set(0, 0.34, -2.06);
+    carGroup.add(body, glass, fb, rb);
 
     for (const [wx, wz] of [
-      [-0.86, 1.1],
-      [0.86, 1.1],
-      [-0.86, -1.1],
-      [0.86, -1.1],
+      [-0.88, 1.3],
+      [0.88, 1.3],
+      [-0.88, -1.3],
+      [0.88, -1.3],
     ]) {
       const wheel = new THREE.Mesh(carWheelGeo, carWheelMat);
-      wheel.position.set(wx!, 0.32, wz!);
+      wheel.position.set(wx!, 0.35, wz!);
+      const rim = new THREE.Mesh(carRimGeo, carRimMat);
+      wheel.add(rim);
       carGroup.add(wheel);
     }
 
