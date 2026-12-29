@@ -1,15 +1,11 @@
 import * as THREE from 'three';
 import {
   BUILDINGS,
-  HARBOR_WATER_LEVEL,
-  ROAD_SPLINES,
   ROADS,
   TOWN_BOUNDS,
-  TRAFFIC_SIGNALS,
-  sampleTerrainHeight,
   type BuildingSpec,
-  type TrafficSignalSpec,
-} from '../../data/oopsvilleMap';
+} from '../../data/townLayout';
+import { LAKE_CENTER, LAKE_RADIUS, sampleTerrainHeight } from '../../utils/noise';
 import {
   getAsphaltBumpMap,
   getAsphaltRoughnessMap,
@@ -32,7 +28,6 @@ import { SHARED_WIND_UNIFORM, SUN_DIRECTION } from './AtmosphereSystem';
 
 export interface WorldBuildResult {
   root: THREE.Group;
-  update: (elapsedSec: number) => void;
   dispose: () => void;
 }
 
@@ -55,101 +50,43 @@ export function buildOopsville(
     return m;
   };
 
-  // 1. Subdivided Heightfield Terrain across TOWN_BOUNDS (-780..780, -750..740)
-  const terrainW = TOWN_BOUNDS.maxX - TOWN_BOUNDS.minX;
-  const terrainD = TOWN_BOUNDS.maxZ - TOWN_BOUNDS.minZ;
-  const terrainCenterX = (TOWN_BOUNDS.minX + TOWN_BOUNDS.maxX) * 0.5;
-  const terrainCenterZ = (TOWN_BOUNDS.minZ + TOWN_BOUNDS.maxZ) * 0.5;
-
-  const grassTex = getGrassTexture(64, 64);
+  // 1. Town Ground Plane (with carved Oopsville Lake basin) + Physics Floor
+  const grassTex = getGrassTexture(32, 32);
   const grassMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: grassTex,
-      vertexColors: true,
-      roughness: 0.92,
+      color: '#B6D496',
+      roughness: 0.94,
     })
   );
-  const groundGeo = trackGeo(new THREE.PlaneGeometry(terrainW, terrainD, 96, 96));
+  const groundGeo = trackGeo(new THREE.PlaneGeometry(540, 530, 32, 32));
   groundGeo.rotateX(-Math.PI / 2);
   const gPos = groundGeo.attributes.position as THREE.BufferAttribute;
-  const colors = new Float32Array(gPos.count * 3);
-  const worldVerts = new Float32Array(gPos.count * 3);
-
-  const cGrass = new THREE.Color('#9AC86A');
-  const cSlope = new THREE.Color('#6F8E54');
-  const cRock = new THREE.Color('#807D77');
-  const cPeak = new THREE.Color('#D4D8DF');
-  const cSand = new THREE.Color('#D8C496');
-  const tmpColor = new THREE.Color();
-
   for (let i = 0; i < gPos.count; i++) {
-    const gx = gPos.getX(i) + terrainCenterX;
-    const gz = gPos.getZ(i) + terrainCenterZ;
-    const gy = sampleTerrainHeight(gx, gz);
-    gPos.setY(i, gy);
-
-    worldVerts[i * 3] = gx;
-    worldVerts[i * 3 + 1] = gy;
-    worldVerts[i * 3 + 2] = gz;
-
-    if (gy < -0.2) {
-      tmpColor.copy(cSand);
-    } else if (gy > 26) {
-      tmpColor.copy(cPeak);
-    } else if (gy > 12) {
-      const t = Math.min(1, (gy - 12) / 14);
-      tmpColor.copy(cRock).lerp(cPeak, t * 0.55);
-    } else if (gy > 2.5) {
-      const t = Math.min(1, (gy - 2.5) / 9.5);
-      tmpColor.copy(cSlope).lerp(cRock, t);
-    } else {
-      tmpColor.copy(cGrass);
+    const gx = gPos.getX(i);
+    const gz = gPos.getZ(i) - 4;
+    const distLake = Math.hypot(gx - LAKE_CENTER.x, gz - LAKE_CENTER.z);
+    if (distLake < LAKE_RADIUS + 14) {
+      gPos.setY(i, Math.min(0, sampleTerrainHeight(gx, gz)));
     }
-    colors[i * 3] = tmpColor.r;
-    colors[i * 3 + 1] = tmpColor.g;
-    colors[i * 3 + 2] = tmpColor.b;
   }
-  groundGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   groundGeo.computeVertexNormals();
   const groundMesh = new THREE.Mesh(groundGeo, grassMat);
-  groundMesh.position.set(terrainCenterX, 0, terrainCenterZ);
+  groundMesh.position.set(0, 0, -4);
   groundMesh.receiveShadow = true;
   root.add(groundMesh);
 
-  // Rapier trimesh collider for the full sculpted heightfield
-  if (groundGeo.index) {
-    const idxArr = new Uint32Array(groundGeo.index.array);
-    physics.addStaticTrimesh(worldVerts, idxArr, 0.9);
-  }
-  // Flat safety floor underneath urban core
-  physics.addStaticBox({ x: 0, y: -1.05, z: -4, hx: 230, hy: 1, hz: 215, friction: 0.9 });
+  physics.addStaticBox({ x: 0, y: -1, z: -4, hx: 290, hy: 1, hz: 290, friction: 0.9 });
 
-  // Southeast Harbor Coastline Water Plane
-  const harborWaterMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#1D74A8',
-      roughness: 0.16,
-      metalness: 0.35,
-      transparent: true,
-      opacity: 0.82,
-    })
-  );
-  const harborWaterGeo = trackGeo(new THREE.PlaneGeometry(580, 580));
-  harborWaterGeo.rotateX(-Math.PI / 2);
-  const harborWaterMesh = new THREE.Mesh(harborWaterGeo, harborWaterMat);
-  harborWaterMesh.position.set(490, HARBOR_WATER_LEVEL, 450);
-  harborWaterMesh.receiveShadow = true;
-  root.add(harborWaterMesh);
-
-  // Boundary invisible walls around expanded TOWN_BOUNDS so player/van never fall off
+  // Boundary invisible walls so player/van never fall off the world
   const wallSpecs = [
-    { x: terrainCenterX, z: TOWN_BOUNDS.minZ - 3, hx: terrainW / 2 + 10, hz: 2 },
-    { x: terrainCenterX, z: TOWN_BOUNDS.maxZ + 3, hx: terrainW / 2 + 10, hz: 2 },
-    { x: TOWN_BOUNDS.minX - 3, z: terrainCenterZ, hx: 2, hz: terrainD / 2 + 10 },
-    { x: TOWN_BOUNDS.maxX + 3, z: terrainCenterZ, hx: 2, hz: terrainD / 2 + 10 },
+    { x: 0, z: TOWN_BOUNDS.minZ - 3, hx: 270, hz: 2 },
+    { x: 0, z: TOWN_BOUNDS.maxZ + 3, hx: 270, hz: 2 },
+    { x: TOWN_BOUNDS.minX - 3, z: 0, hx: 2, hz: 265 },
+    { x: TOWN_BOUNDS.maxX + 3, z: 0, hx: 2, hz: 265 },
   ];
   for (const w of wallSpecs) {
-    physics.addStaticBox({ x: w.x, y: 12, z: w.z, hx: w.hx, hy: 18, hz: w.hz });
+    physics.addStaticBox({ x: w.x, y: 5, z: w.z, hx: w.hx, hy: 6, hz: w.hz });
   }
 
   // 2. Textured PBR + POM Roads & Sidewalk Curbs
@@ -300,8 +237,8 @@ export function buildOopsville(
     });
   }
 
-  // 2b. Curved Spline Roads (from ROAD_SPLINES with curbs, centerlines, guardrails & trimesh colliders)
-  buildSplineRoad(root, physics, trackGeo, trackMat, roadMat, sidewalkMat, stripeMatrices);
+  // 2b. Curved Spline Roads (Lakeside, Mountain Switchback S-Curve, East Valley)
+  buildSplineRoad(root, physics, trackGeo, roadMat, stripeMatrices);
 
   if (stripeMatrices.length > 0) {
     const stripeGeo = trackGeo(new THREE.BoxGeometry(3.4, 0.02, 0.32));
@@ -331,20 +268,16 @@ export function buildOopsville(
   }
   flushBuildingDetailBatches(root, trackGeo, trackMat, detailBatches);
 
-  // 5. Public Park, Construction Zone, Parking Lot, Traffic Signals & Instanced Props
+  // 5. Public Park, Construction Zone, Parking Lot, & Instanced Props
   buildPark(root, physics, trackGeo, trackMat);
   buildConstructionZone(root, physics, trackGeo, trackMat);
   buildParkingLot(root, trackGeo, trackMat);
   buildInstancedTownProps(root, physics, trackGeo, trackMat);
-  const updateSignals = buildTrafficSignals(root, physics, TRAFFIC_SIGNALS, trackGeo, trackMat);
 
   scene.add(root);
 
   return {
     root,
-    update: (elapsedSec: number) => {
-      updateSignals(elapsedSec);
-    },
     dispose: () => {
       scene.remove(root);
       geometries.forEach((g) => g.dispose());
@@ -588,7 +521,7 @@ function buildBuilding(
   const group = new THREE.Group();
   group.position.set(b.x, baseY, b.z);
 
-  const wallTex = getBuildingWallTexture(b.wallColor, b.roofStyle === 'flat' ? 'flat' : 'gable');
+  const wallTex = getBuildingWallTexture(b.wallColor, b.roofStyle);
   const wallMat = trackMat(
     new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.8 })
   );
@@ -620,27 +553,8 @@ function buildBuilding(
     list.push(detailObj.matrix.clone());
   };
 
-  // Roof + rooftop detail (flat, gable, hipped)
-  const wallTexStyle = b.roofStyle === 'flat' ? 'flat' : 'gable';
-  void wallTexStyle;
-  if (b.roofStyle === 'hipped') {
-    const roofH = 2.8;
-    const roofGeo = trackGeo(new THREE.ConeGeometry(Math.max(b.width, b.depth) * 0.78, roofH, 4));
-    const roof = new THREE.Mesh(roofGeo, roofMat);
-    roof.position.y = b.height + roofH / 2 - 0.05;
-    roof.rotation.y = Math.PI / 4;
-    roof.scale.set(b.width / Math.max(b.width, b.depth), 1, b.depth / Math.max(b.width, b.depth));
-    roof.castShadow = true;
-    roof.receiveShadow = true;
-    group.add(roof);
-
-    const eave = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(b.width + 0.9, 0.22, b.depth + 0.9)),
-      trimMat
-    );
-    eave.position.y = b.height + 0.05;
-    group.add(eave);
-  } else if (b.roofStyle === 'gable') {
+  // Roof + rooftop detail
+  if (b.roofStyle === 'gable') {
     const roofH = 2.6;
     const roofGeo = trackGeo(new THREE.ConeGeometry(Math.max(b.width, b.depth) * 0.74, roofH, 4));
     const roof = new THREE.Mesh(roofGeo, roofMat);
@@ -649,6 +563,13 @@ function buildBuilding(
     roof.castShadow = true;
     roof.receiveShadow = true;
     group.add(roof);
+
+    pushWorldMatrix(
+      batches.chimneys,
+      b.x + b.width * 0.2,
+      baseY + b.height + 1.1,
+      b.z - b.depth * 0.18
+    );
   } else {
     const parapet = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(b.width + 0.5, 0.55, b.depth + 0.5)),
@@ -663,15 +584,6 @@ function buildBuilding(
       b.x - b.width * 0.22,
       baseY + b.height + 0.7,
       b.z - b.depth * 0.15
-    );
-  }
-
-  if (b.hasChimney) {
-    pushWorldMatrix(
-      batches.chimneys,
-      b.x + b.width * 0.2,
-      baseY + b.height + 1.25,
-      b.z - b.depth * 0.18
     );
   }
 
@@ -746,76 +658,6 @@ function buildBuilding(
     );
     signMesh.position.set(0, b.signText ? b.height - 1.25 : 3.9, halfFront + 0.11);
     frontGroup.add(signMesh);
-  }
-
-  // Porch (raised deck + columns + canopy)
-  if (b.hasPorch) {
-    const porchW = Math.min(frontSpan * 0.58, 6.2);
-    const porchDeck = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(porchW, 0.35, 2.2)),
-      trimMat
-    );
-    porchDeck.position.set(0, 0.18, halfFront + 1.1);
-    porchDeck.receiveShadow = true;
-    const porchRoof = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(porchW + 0.4, 0.2, 2.4)),
-      roofMat
-    );
-    porchRoof.position.set(0, 2.95, halfFront + 1.1);
-    porchRoof.castShadow = true;
-    frontGroup.add(porchDeck, porchRoof);
-
-    for (const px of [-porchW * 0.42, porchW * 0.42]) {
-      const col = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.24, 2.75, 0.24)),
-        trimMat
-      );
-      col.position.set(px, 1.55, halfFront + 2.0);
-      frontGroup.add(col);
-    }
-  }
-
-  // Balcony (upper deck + safety rail)
-  if (b.hasBalcony && b.height >= 5.2) {
-    const balW = Math.min(frontSpan * 0.48, 5.2);
-    const balDeck = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(balW, 0.22, 1.5)),
-      trimMat
-    );
-    balDeck.position.set(0, b.height * 0.56, halfFront + 0.75);
-    const balRail = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(balW, 0.75, 0.12)),
-      trimMat
-    );
-    balRail.position.set(0, b.height * 0.56 + 0.45, halfFront + 1.45);
-    frontGroup.add(balDeck, balRail);
-  }
-
-  // Attached Garage Wing
-  if (b.hasGarageWing) {
-    const gw = 4.8;
-    const gh = Math.min(b.height * 0.72, 4.0);
-    const gd = b.depth * 0.78;
-    const garageBody = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(gw, gh, gd)),
-      wallMat
-    );
-    garageBody.position.set(b.width / 2 + gw / 2 - 0.1, gh / 2, 0);
-    garageBody.castShadow = true;
-    garageBody.receiveShadow = true;
-
-    const garageRoof = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(gw + 0.4, 0.3, gd + 0.4)),
-      roofMat
-    );
-    garageRoof.position.set(b.width / 2 + gw / 2 - 0.1, gh + 0.15, 0);
-
-    const garageDoor = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(3.4, gh * 0.68, 0.16)),
-      trimMat
-    );
-    garageDoor.position.set(b.width / 2 + gw / 2 - 0.1, gh * 0.34, gd / 2 + 0.05);
-    group.add(garageBody, garageRoof, garageDoor);
   }
 
   // Plinth base trim
@@ -1338,34 +1180,61 @@ function buildSplineRoad(
   root: THREE.Group,
   physics: PhysicsWorld,
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
-  trackMat: <T extends THREE.Material>(m: T) => T,
   roadMat: THREE.Material,
-  sidewalkMat: THREE.Material,
   stripeMatrices: THREE.Matrix4[]
 ): void {
-  const railMat = trackMat(new THREE.MeshStandardMaterial({ color: '#F5B942', roughness: 0.5 }));
+  const curves: Array<{ points: THREE.Vector3[]; width: number; segments: number }> = [
+    // 1. Expanded Lakeside Scenic Curve
+    {
+      width: 12,
+      segments: 52,
+      points: [
+        new THREE.Vector3(164, 0.04, 140),
+        new THREE.Vector3(198, 0.04, 168),
+        new THREE.Vector3(168, 0.04, 212),
+        new THREE.Vector3(112, 0.04, 198),
+        new THREE.Vector3(96, 0.04, 140),
+      ],
+    },
+    // 2. Mountain Switchback S-Curve (climbing from y=0.04 up to y=13.5)
+    {
+      width: 12.5,
+      segments: 64,
+      points: [
+        new THREE.Vector3(-164, 0.05, -24),
+        new THREE.Vector3(-226, 3.8, -58),
+        new THREE.Vector3(-176, 7.6, -112),
+        new THREE.Vector3(-232, 11.2, -166),
+        new THREE.Vector3(-184, 13.5, -206),
+        new THREE.Vector3(-148, 9.0, -172),
+      ],
+    },
+    // 3. East Valley Sweeping Bypass Curve
+    {
+      width: 12,
+      segments: 48,
+      points: [
+        new THREE.Vector3(164, 0.04, -148),
+        new THREE.Vector3(218, 0.04, -116),
+        new THREE.Vector3(226, 0.04, -38),
+        new THREE.Vector3(164, 0.04, 0),
+      ],
+    },
+  ];
+
   const up = new THREE.Vector3(0, 1, 0);
   const right = new THREE.Vector3();
   const dummy = new THREE.Object3D();
 
-  for (const spec of ROAD_SPLINES) {
-    const vecPoints = spec.points.map(([x, y, z]) => new THREE.Vector3(x, y, z));
-    const curve = new THREE.CatmullRomCurve3(vecPoints, Boolean(spec.closed));
-    const segments = spec.closed ? 96 : 64;
+  for (const spec of curves) {
+    const curve = new THREE.CatmullRomCurve3(spec.points);
     const halfWidth = spec.width / 2;
-    const curbWidth = 0.75;
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
 
-    const curbPositions: number[] = [];
-    const curbUvs: number[] = [];
-    const curbIndices: number[] = [];
-
-    const guardrailMatrices: THREE.Matrix4[] = [];
-
-    for (let i = 0; i <= segments; i++) {
-      const t = i / segments;
+    for (let i = 0; i <= spec.segments; i++) {
+      const t = i / spec.segments;
       const pt = curve.getPointAt(t);
       const tangent = curve.getTangentAt(t).normalize();
       right.crossVectors(tangent, up).normalize();
@@ -1375,58 +1244,44 @@ function buildSplineRoad(
       const rx = pt.x + right.x * halfWidth;
       const rz = pt.z + right.z * halfWidth;
 
-      const roadY =
-        Math.max(
-          pt.y,
-          sampleTerrainHeight(pt.x, pt.z),
-          sampleTerrainHeight(lx, lz),
-          sampleTerrainHeight(rx, rz)
-        ) + 0.35;
+      positions.push(lx, pt.y, lz, rx, pt.y, rz);
+      uvs.push(0, t * 10, 1, t * 10);
 
-      positions.push(lx, roadY, lz, rx, roadY, rz);
-      uvs.push(0, t * 18, 1, t * 18);
-
-      if (i < segments) {
+      if (i < spec.segments) {
         const base = i * 2;
         indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
       }
 
-      if (spec.hasCurbs) {
-        const clx = pt.x - right.x * (halfWidth + curbWidth);
-        const clz = pt.z - right.z * (halfWidth + curbWidth);
-        const crx = pt.x + right.x * (halfWidth + curbWidth);
-        const crz = pt.z + right.z * (halfWidth + curbWidth);
-        const cy = roadY + 0.08;
-        curbPositions.push(clx, cy, clz, lx, cy, lz, rx, cy, rz, crx, cy, crz);
-        curbUvs.push(0, t * 18, 0.2, t * 18, 0.8, t * 18, 1, t * 18);
-        if (i < segments) {
-          const cb = i * 4;
-          curbIndices.push(
-            cb, cb + 4, cb + 1, cb + 1, cb + 4, cb + 5,
-            cb + 2, cb + 6, cb + 3, cb + 3, cb + 6, cb + 7
-          );
+      // Add physics support slabs along elevated segments
+      if (i < spec.segments && i % 2 === 0) {
+        const nextPt = curve.getPointAt(Math.min(1, (i + 2) / spec.segments));
+        const midX = (pt.x + nextPt.x) * 0.5;
+        const midY = (pt.y + nextPt.y) * 0.5;
+        const midZ = (pt.z + nextPt.z) * 0.5;
+        const segLen = pt.distanceTo(nextPt);
+        const yaw = Math.atan2(nextPt.x - pt.x, nextPt.z - pt.z);
+        const pitch = -Math.asin(Math.max(-0.6, Math.min(0.6, (nextPt.y - pt.y) / Math.max(0.1, segLen))));
+        if (midY > 0.2) {
+          physics.addStaticBox({
+            x: midX,
+            y: midY - 0.22,
+            z: midZ,
+            hx: halfWidth,
+            hy: 0.22,
+            hz: segLen * 0.58,
+            rotY: yaw,
+            rotX: pitch,
+            friction: 0.95,
+          });
         }
       }
 
-      if (spec.hasCenterLine && i > 1 && i < segments - 1 && i % 2 === 0) {
-        dummy.position.set(pt.x, roadY + 0.04, pt.z);
+      if (i > 2 && i < spec.segments - 2 && i % 3 === 0) {
+        dummy.position.set(pt.x, pt.y + 0.03, pt.z);
         dummy.rotation.set(0, -Math.atan2(tangent.z, tangent.x), 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         stripeMatrices.push(dummy.matrix.clone());
-      }
-
-      if (spec.hasGuardrails && i < segments && i % 2 === 0) {
-        const yaw = Math.atan2(tangent.x, tangent.z);
-        for (const side of [-1, 1]) {
-          const gx = pt.x + right.x * side * (halfWidth + 0.55);
-          const gz = pt.z + right.z * side * (halfWidth + 0.55);
-          dummy.position.set(gx, roadY + 0.45, gz);
-          dummy.rotation.set(0, yaw, 0);
-          dummy.scale.set(1, 1, 1);
-          dummy.updateMatrix();
-          guardrailMatrices.push(dummy.matrix.clone());
-        }
       }
     }
 
@@ -1439,117 +1294,5 @@ function buildSplineRoad(
     const splineMesh = new THREE.Mesh(geo, roadMat);
     splineMesh.receiveShadow = true;
     root.add(splineMesh);
-
-    // Rapier trimesh collider for smooth continuous drive surface (including hillside switchbacks)
-    physics.addStaticTrimesh(new Float32Array(positions), new Uint32Array(indices), 0.95);
-
-    if (spec.hasCurbs && curbPositions.length > 0) {
-      const curbGeo = trackGeo(new THREE.BufferGeometry());
-      curbGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPositions, 3));
-      curbGeo.setAttribute('uv', new THREE.Float32BufferAttribute(curbUvs, 2));
-      curbGeo.setIndex(curbIndices);
-      curbGeo.computeVertexNormals();
-      const curbMesh = new THREE.Mesh(curbGeo, sidewalkMat);
-      curbMesh.receiveShadow = true;
-      root.add(curbMesh);
-    }
-
-    if (guardrailMatrices.length > 0) {
-      const segLen = Math.max(2.5, curve.getLength() / (segments * 0.55));
-      const railGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.52, segLen));
-      const railInst = new THREE.InstancedMesh(railGeo, railMat, guardrailMatrices.length);
-      guardrailMatrices.forEach((m, idx) => railInst.setMatrixAt(idx, m));
-      railInst.instanceMatrix.needsUpdate = true;
-      root.add(railInst);
-    }
   }
-}
-
-interface SignalLampGroup {
-  spec: TrafficSignalSpec;
-  redMat: THREE.MeshStandardMaterial;
-  amberMat: THREE.MeshStandardMaterial;
-  greenMat: THREE.MeshStandardMaterial;
-}
-
-function buildTrafficSignals(
-  root: THREE.Group,
-  physics: PhysicsWorld,
-  signals: TrafficSignalSpec[],
-  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
-  trackMat: <T extends THREE.Material>(m: T) => T
-): (elapsedSec: number) => void {
-  const poleMat = trackMat(new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.55, metalness: 0.4 }));
-  const housingMat = trackMat(new THREE.MeshStandardMaterial({ color: '#0F172A', roughness: 0.6 }));
-  const stripeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 0.7 }));
-
-  const poleGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.18, 5.4, 8));
-  const armGeo = trackGeo(new THREE.BoxGeometry(3.2, 0.16, 0.16));
-  const boxGeo = trackGeo(new THREE.BoxGeometry(0.56, 1.55, 0.44));
-  const lensGeo = trackGeo(new THREE.SphereGeometry(0.16, 10, 10));
-  const zebraGeo = trackGeo(new THREE.BoxGeometry(0.65, 0.025, 2.6));
-
-  const lampGroups: SignalLampGroup[] = [];
-
-  for (const sig of signals) {
-    const [sx, sy, sz] = sig.position;
-    const g = new THREE.Group();
-    g.position.set(sx, sy, sz);
-    g.rotation.y = sig.yaw;
-
-    const pole = new THREE.Mesh(poleGeo, poleMat);
-    pole.position.y = 2.7;
-    pole.castShadow = true;
-
-    const arm = new THREE.Mesh(armGeo, poleMat);
-    arm.position.set(-1.5, 5.2, 0);
-
-    const box = new THREE.Mesh(boxGeo, housingMat);
-    box.position.set(-2.6, 4.7, 0);
-
-    const redMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#7F1D1D', emissive: '#EF4444', emissiveIntensity: 0.1 })
-    );
-    const amberMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#78350F', emissive: '#F59E0B', emissiveIntensity: 0.1 })
-    );
-    const greenMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#14532D', emissive: '#22C55E', emissiveIntensity: 0.1 })
-    );
-
-    const redLens = new THREE.Mesh(lensGeo, redMat);
-    redLens.position.set(-2.6, 5.15, 0.22);
-    const amberLens = new THREE.Mesh(lensGeo, amberMat);
-    amberLens.position.set(-2.6, 4.7, 0.22);
-    const greenLens = new THREE.Mesh(lensGeo, greenMat);
-    greenLens.position.set(-2.6, 4.25, 0.22);
-
-    g.add(pole, arm, box, redLens, amberLens, greenLens);
-
-    // Crosswalk zebra stripes near the intersection
-    const cwWidth = sig.crosswalkWidth ?? 12;
-    const count = Math.max(4, Math.floor(cwWidth / 1.8));
-    for (let i = 0; i < count; i++) {
-      const zOff = -cwWidth * 0.45 + (i / Math.max(1, count - 1)) * (cwWidth * 0.9);
-      const stripe = new THREE.Mesh(zebraGeo, stripeMat);
-      stripe.position.set(-4.5, 0.06, zOff);
-      g.add(stripe);
-    }
-
-    root.add(g);
-    physics.addStaticBox({ x: sx, y: sy + 2.5, z: sz, hx: 0.35, hy: 2.5, hz: 0.35 });
-    lampGroups.push({ spec: sig, redMat, amberMat, greenMat });
-  }
-
-  return (elapsedSec: number) => {
-    for (const lg of lampGroups) {
-      const t = ((elapsedSec + lg.spec.phaseOffsetSec) % lg.spec.cycleSec) / lg.spec.cycleSec;
-      const isGreen = t < 0.45;
-      const isAmber = t >= 0.45 && t < 0.58;
-      const isRed = t >= 0.58;
-      lg.greenMat.emissiveIntensity = isGreen ? 2.2 : 0.08;
-      lg.amberMat.emissiveIntensity = isAmber ? 2.2 : 0.08;
-      lg.redMat.emissiveIntensity = isRed ? 2.2 : 0.08;
-    }
-  };
 }

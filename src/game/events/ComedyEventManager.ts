@@ -1,6 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { MEME_STOPS, OBSTACLE_LAYOUTS, type MemeStopSpec } from '../../data/oopsvilleMap';
+import { MEME_STOPS, type MemeStopSpec } from '../../data/memeStops';
 import { getHazardStripeTexture, getRampChevronTexture, getSignTexture } from '../engine/ProceduralTextures';
 import type { NpcManager } from '../npc/NpcManager';
 import type { PackageManager } from '../packages/PackageManager';
@@ -76,16 +76,10 @@ interface DynamicProp {
 interface StaticHazard {
   mesh: THREE.Object3D;
   collider?: RAPIER.Collider;
-  kinematicBody?: RAPIER.RigidBody;
   position: THREE.Vector3;
   radius: number;
-  nearMissRadius: number;
-  boostReward: number;
-  kind: 'barrier' | 'ramp' | 'oil' | 'speed_bump' | 'parked_blocker' | 'moving_traffic';
+  kind: 'barrier' | 'ramp' | 'oil';
   nearMissedAt: number;
-  hitCooldownUntil?: number;
-  patrolStart?: THREE.Vector3;
-  patrolEnd?: THREE.Vector3;
 }
 
 interface MemeProp {
@@ -197,6 +191,7 @@ export class ComedyEventManager {
 
   private spawnCourseObstacles(): void {
     const barrierMat = new THREE.MeshStandardMaterial({ color: '#94A3B8', roughness: 0.85 });
+    const rampMat = new THREE.MeshStandardMaterial({ color: '#F59E0B', roughness: 0.5 });
     const stripeMat = new THREE.MeshStandardMaterial({
       map: getHazardStripeTexture(),
       roughness: 0.65,
@@ -205,6 +200,95 @@ export class ComedyEventManager {
       map: getRampChevronTexture(),
       roughness: 0.58,
     });
+    const barrierGeo = new THREE.BoxGeometry(2.6, 0.78, 0.7);
+    const barrierTopGeo = new THREE.BoxGeometry(2.62, 0.22, 0.72);
+    const rampGeo = new THREE.BoxGeometry(4.2, 0.4, 5.4);
+    const oilGeo = new THREE.CircleGeometry(2.7, 16);
+    oilGeo.rotateX(-Math.PI / 2);
+    this.disposables.push(
+      barrierMat,
+      rampMat,
+      stripeMat,
+      rampTexMat,
+      barrierGeo,
+      barrierTopGeo,
+      rampGeo,
+      oilGeo
+    );
+
+    // Jersey barriers positioned on chicane shoulders (clear of HQ/Garage exits)
+    const barriers: Array<[number, number, number]> = [
+      [34, 24, 0.25],
+      [68, -22, -0.4],
+      [-38, -62, 0.15],
+      [88, 72, 0.35],
+      [-88, 16, 1.5],
+    ];
+    for (const [x, z, rotY] of barriers) {
+      const group = new THREE.Group();
+      group.position.set(x, 0.39, z);
+      group.rotation.y = rotY;
+      const base = new THREE.Mesh(barrierGeo, barrierMat);
+      base.castShadow = true;
+      base.receiveShadow = true;
+      const cap = new THREE.Mesh(barrierTopGeo, stripeMat);
+      cap.position.y = 0.29;
+      group.add(base, cap);
+      this.scene.add(group);
+      const collider = this.physics.addStaticBox({
+        x,
+        y: 0.39,
+        z,
+        hx: 1.3,
+        hy: 0.39,
+        hz: 0.35,
+        rotY,
+        groups: WORLD_STATIC_GROUPS,
+      });
+      this.hazards.push({
+        mesh: group,
+        collider,
+        position: new THREE.Vector3(x, 0, z),
+        radius: 2.2,
+        kind: 'barrier',
+        nearMissedAt: -10,
+      });
+    }
+
+    // Launch ramps with chevron deck
+    const ramps: Array<[number, number, number]> = [
+      [14, 30, 0.4],
+      [68, 8, -0.2],
+      [-12, -88, 1.4],
+    ];
+    for (const [x, z, rotY] of ramps) {
+      const mesh = new THREE.Mesh(rampGeo, rampTexMat);
+      mesh.position.set(x, 0.28, z);
+      mesh.rotation.set(-0.22, rotY, 0, 'YXZ');
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      const collider = this.physics.addStaticBox({
+        x,
+        y: 0.28,
+        z,
+        hx: 2.1,
+        hy: 0.2,
+        hz: 2.7,
+        rotX: -0.22,
+        rotY,
+        groups: WORLD_STATIC_GROUPS,
+      });
+      this.hazards.push({
+        mesh,
+        collider,
+        position: new THREE.Vector3(x, 0, z),
+        radius: 3.4,
+        kind: 'ramp',
+        nearMissedAt: -10,
+      });
+    }
+
+    // Oil slicks (blended dark sheen)
     const oilMat2 = new THREE.MeshStandardMaterial({
       color: '#111827',
       roughness: 0.18,
@@ -213,197 +297,24 @@ export class ComedyEventManager {
       opacity: 0.45,
       depthWrite: false,
     });
-    const bumpMat = new THREE.MeshStandardMaterial({
-      map: getHazardStripeTexture(),
-      color: '#FACC15',
-      roughness: 0.72,
-    });
-    const carMat = new THREE.MeshStandardMaterial({ color: '#E11D48', roughness: 0.4, metalness: 0.25 });
-    const parkedMat = new THREE.MeshStandardMaterial({ color: '#64748B', roughness: 0.5, metalness: 0.25 });
-
-    const barrierGeo = new THREE.BoxGeometry(2.8, 0.82, 0.75);
-    const barrierTopGeo = new THREE.BoxGeometry(2.82, 0.22, 0.77);
-    const rampGeo = new THREE.BoxGeometry(4.6, 0.42, 5.8);
-    const oilGeo = new THREE.CircleGeometry(3.0, 16);
-    oilGeo.rotateX(-Math.PI / 2);
-    const bumpGeo = new THREE.BoxGeometry(10.0, 0.24, 1.4);
-    const carGeo = new THREE.BoxGeometry(2.1, 1.25, 4.4);
-
-    this.disposables.push(
-      barrierMat,
-      stripeMat,
-      rampTexMat,
-      oilMat2,
-      bumpMat,
-      carMat,
-      parkedMat,
-      barrierGeo,
-      barrierTopGeo,
-      rampGeo,
-      oilGeo,
-      bumpGeo,
-      carGeo
-    );
-
-    for (const obs of OBSTACLE_LAYOUTS) {
-      const [x, y, z] = obs.position;
-
-      if (obs.type === 'cone_chicane') {
-        const cosY = Math.cos(obs.yaw);
-        const sinY = Math.sin(obs.yaw);
-        for (const offset of [-2.2, 0, 2.2]) {
-          const cx = x + sinY * offset;
-          const cz = z + cosY * offset;
-          this.spawnCone(cx, y + 0.08, cz);
-        }
-        continue;
-      }
-
-      if (obs.type === 'jersey_barrier') {
-        const group = new THREE.Group();
-        group.position.set(x, y + 0.41, z);
-        group.rotation.y = obs.yaw;
-        const base = new THREE.Mesh(barrierGeo, barrierMat);
-        base.castShadow = true;
-        base.receiveShadow = true;
-        const cap = new THREE.Mesh(barrierTopGeo, stripeMat);
-        cap.position.y = 0.3;
-        group.add(base, cap);
-        this.scene.add(group);
-        const collider = this.physics.addStaticBox({
-          x,
-          y: y + 0.41,
-          z,
-          hx: 1.4,
-          hy: 0.41,
-          hz: 0.38,
-          rotY: obs.yaw,
-          groups: WORLD_STATIC_GROUPS,
-        });
-        this.hazards.push({
-          mesh: group,
-          collider,
-          position: new THREE.Vector3(x, y, z),
-          radius: 2.3,
-          nearMissRadius: obs.nearMissRadius,
-          boostReward: obs.boostReward,
-          kind: 'barrier',
-          nearMissedAt: -10,
-        });
-      } else if (obs.type === 'speed_bump') {
-        const mesh = new THREE.Mesh(bumpGeo, bumpMat);
-        mesh.position.set(x, y + 0.12, z);
-        mesh.rotation.y = obs.yaw;
-        mesh.receiveShadow = true;
-        this.scene.add(mesh);
-        this.hazards.push({
-          mesh,
-          position: new THREE.Vector3(x, y, z),
-          radius: 2.8,
-          nearMissRadius: obs.nearMissRadius,
-          boostReward: obs.boostReward,
-          kind: 'speed_bump',
-          nearMissedAt: -10,
-        });
-      } else if (obs.type === 'jump_ramp') {
-        const mesh = new THREE.Mesh(rampGeo, rampTexMat);
-        mesh.position.set(x, y + 0.32, z);
-        mesh.rotation.set(-0.24, obs.yaw, 0, 'YXZ');
-        mesh.receiveShadow = true;
-        this.scene.add(mesh);
-        const collider = this.physics.addStaticBox({
-          x,
-          y: y + 0.32,
-          z,
-          hx: 2.3,
-          hy: 0.21,
-          hz: 2.9,
-          rotX: -0.24,
-          rotY: obs.yaw,
-          groups: WORLD_STATIC_GROUPS,
-        });
-        this.hazards.push({
-          mesh,
-          collider,
-          position: new THREE.Vector3(x, y, z),
-          radius: 3.4,
-          nearMissRadius: obs.nearMissRadius,
-          boostReward: obs.boostReward,
-          kind: 'ramp',
-          nearMissedAt: -10,
-        });
-      } else if (obs.type === 'puddle_slick') {
-        const mesh = new THREE.Mesh(oilGeo, oilMat2);
-        mesh.position.set(x, y + 0.055, z);
-        this.scene.add(mesh);
-        this.hazards.push({
-          mesh,
-          position: new THREE.Vector3(x, y, z),
-          radius: 3.0,
-          nearMissRadius: obs.nearMissRadius,
-          boostReward: obs.boostReward,
-          kind: 'oil',
-          nearMissedAt: -10,
-        });
-      } else if (obs.type === 'parked_blocker') {
-        const mesh = new THREE.Mesh(carGeo, parkedMat);
-        mesh.position.set(x, y + 0.65, z);
-        mesh.rotation.y = obs.yaw;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.scene.add(mesh);
-        const collider = this.physics.addStaticBox({
-          x,
-          y: y + 0.65,
-          z,
-          hx: 1.05,
-          hy: 0.65,
-          hz: 2.2,
-          rotY: obs.yaw,
-          groups: WORLD_STATIC_GROUPS,
-        });
-        this.hazards.push({
-          mesh,
-          collider,
-          position: new THREE.Vector3(x, y, z),
-          radius: 2.5,
-          nearMissRadius: obs.nearMissRadius,
-          boostReward: obs.boostReward,
-          kind: 'parked_blocker',
-          nearMissedAt: -10,
-        });
-      } else if (obs.type === 'moving_traffic') {
-        const mesh = new THREE.Mesh(carGeo, carMat);
-        mesh.position.set(x, y + 0.65, z);
-        mesh.rotation.y = obs.yaw;
-        mesh.castShadow = true;
-        const bodyDesc = this.physics.rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(
-          x,
-          y + 0.65,
-          z
-        );
-        const kinematicBody = this.physics.world.createRigidBody(bodyDesc);
-        const colDesc = this.physics.rapier.ColliderDesc.cuboid(1.05, 0.65, 2.2).setCollisionGroups(
-          WORLD_STATIC_GROUPS
-        );
-        const collider = this.physics.world.createCollider(colDesc, kinematicBody);
-        this.scene.add(mesh);
-        this.hazards.push({
-          mesh,
-          collider,
-          kinematicBody,
-          position: new THREE.Vector3(x, y, z),
-          radius: 2.5,
-          nearMissRadius: obs.nearMissRadius,
-          boostReward: obs.boostReward,
-          kind: 'moving_traffic',
-          nearMissedAt: -10,
-          patrolStart: new THREE.Vector3(x, y, z),
-          patrolEnd: obs.patrolEnd
-            ? new THREE.Vector3(...obs.patrolEnd)
-            : new THREE.Vector3(x, y, z + 60),
-        });
-      }
+    this.disposables.push(oilMat2);
+    const oils: Array<[number, number]> = [
+      [44, -6],
+      [-54, -36],
+      [92, 34],
+      [-76, 56],
+    ];
+    for (const [x, z] of oils) {
+      const mesh = new THREE.Mesh(oilGeo, oilMat2);
+      mesh.position.set(x, 0.055, z);
+      this.scene.add(mesh);
+      this.hazards.push({
+        mesh,
+        position: new THREE.Vector3(x, 0, z),
+        radius: 2.7,
+        kind: 'oil',
+        nearMissedAt: -10,
+      });
     }
   }
 
@@ -767,20 +678,7 @@ export class ComedyEventManager {
       }
     }
 
-    // Update moving_traffic obstacles & check hazard hits / near-misses
-    for (const h of this.hazards) {
-      if (h.kind === 'moving_traffic' && h.patrolStart && h.patrolEnd && h.kinematicBody) {
-        const pingPong = 0.5 - 0.5 * Math.cos(nowSec * 0.45);
-        h.position.lerpVectors(h.patrolStart, h.patrolEnd, pingPong);
-        h.mesh.position.set(h.position.x, h.position.y + 0.65, h.position.z);
-        h.kinematicBody.setNextKinematicTranslation({
-          x: h.position.x,
-          y: h.position.y + 0.65,
-          z: h.position.z,
-        });
-      }
-    }
-
+    // Check oil slicks & static barrier near-misses
     if (driving) {
       for (const h of this.hazards) {
         const dist = Math.hypot(h.position.x - vPos.x, h.position.z - vPos.z);
@@ -788,24 +686,11 @@ export class ComedyEventManager {
           this.slipperyTimer = 2.1;
           this.showBanner('OIL SLICK! Hold steering steady!', 2.2);
           callbacks?.onObstacleHit?.(3, 'oil_slick');
-        } else if (
-          h.kind === 'speed_bump' &&
-          dist < h.radius &&
-          speedKmh > 35 &&
-          nowSec > (h.hitCooldownUntil ?? 0)
-        ) {
-          h.hitCooldownUntil = nowSec + 2.5;
-          callbacks?.onObstacleHit?.(4, 'speed_bump');
-          this.showBanner('SPEED BUMP! Slow down for bumps!', 1.5);
-        } else if (
-          (h.kind === 'barrier' || h.kind === 'parked_blocker' || h.kind === 'moving_traffic') &&
-          speedKmh > 42 &&
-          nowSec - h.nearMissedAt > 4
-        ) {
-          if (dist > h.radius && dist < h.nearMissRadius) {
+        } else if (h.kind === 'barrier' && speedKmh > 45 && nowSec - h.nearMissedAt > 4) {
+          if (dist > 2.2 && dist < 4.1) {
             h.nearMissedAt = nowSec;
-            van.addBoost(h.boostReward);
-            this.bumpCombo(1, 'NEAR MISS!', callbacks);
+            van.addBoost(10);
+            this.bumpCombo(1, 'BARRIER GRAZE!', callbacks);
           }
         }
       }

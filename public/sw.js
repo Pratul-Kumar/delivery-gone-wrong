@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dgw-cache-v7';
+const CACHE_NAME = 'dgw-cache-v8';
 const CORE_ASSETS = ['./manifest.webmanifest', './icon.svg', './audio/manifest.json'];
 
 self.addEventListener('install', (event) => {

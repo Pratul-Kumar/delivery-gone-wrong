@@ -74,12 +74,12 @@ export class ParticleSystem {
     scene.add(this.mesh);
 
     // 8. Volumetric Smoke Billows (1 InstancedMesh draw call)
-    this.smokeGeo = new THREE.PlaneGeometry(0.45, 0.45);
+    this.smokeGeo = new THREE.PlaneGeometry(1.1, 1.1);
     this.smokeMat = new THREE.MeshBasicMaterial({
       map: getSmokePuffTexture(),
       color: '#EAD8CE',
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.48,
       depthWrite: false,
       side: THREE.DoubleSide,
     });

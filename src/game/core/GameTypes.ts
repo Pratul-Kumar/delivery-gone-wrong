@@ -71,7 +71,6 @@ export interface HudSnapshot {
   touchMode?: 'auto' | 'on' | 'off';
   tiltSteerEnabled?: boolean;
   vanPos?: [number, number];
-  vanYaw?: number;
   perf: PerfMetrics;
 }
 

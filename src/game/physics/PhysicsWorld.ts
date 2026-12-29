@@ -55,18 +55,6 @@ export class PhysicsWorld {
     return this.world.createCollider(desc);
   }
 
-  addStaticTrimesh(
-    vertices: Float32Array,
-    indices: Uint32Array,
-    friction = 0.9
-  ): RAPIER.Collider {
-    const desc = this.rapier.ColliderDesc.trimesh(vertices, indices)
-      .setFriction(friction)
-      .setRestitution(0.05)
-      .setCollisionGroups(WORLD_STATIC_GROUPS);
-    return this.world.createCollider(desc);
-  }
-
   castWorldRay(
     origin: { x: number; y: number; z: number },
     dir: { x: number; y: number; z: number },

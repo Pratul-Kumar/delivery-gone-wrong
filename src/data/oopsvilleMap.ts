@@ -1,6 +1,5 @@
 // ============================================================================
-// Oopsville Unified Map File (3x+ Expanded Scale, Terrain Heightfield,
-// Curved Road Splines, Detailed Buildings, Traffic Signals, Obstacle Layouts,
+// Oopsville Unified Map File (Bounds, Districts, Roads, Buildings, Spots,
 // Race Courses, Checkpoints, Bonus Gates, Meme Stops & Audio Slot Manifests)
 // ============================================================================
 
@@ -13,7 +12,6 @@ export type DistrictId =
   | 'construction'
   | 'hillside'
   | 'parking'
-  | 'harbor'
   | 'streets';
 
 export interface RoadSegment {
@@ -24,17 +22,6 @@ export interface RoadSegment {
   length: number;
   hasCenterLine: boolean;
   axis: 'x' | 'z';
-}
-
-export interface RoadSplineSpec {
-  id: string;
-  name: string;
-  width: number;
-  points: [number, number, number][];
-  closed?: boolean;
-  hasCurbs?: boolean;
-  hasCenterLine?: boolean;
-  hasGuardrails?: boolean;
 }
 
 export interface BuildingSpec {
@@ -49,15 +36,11 @@ export interface BuildingSpec {
   depth: number;
   wallColor: string;
   roofColor: string;
-  roofStyle: 'flat' | 'gable' | 'hipped';
+  roofStyle: 'flat' | 'gable';
   doorSide: 'north' | 'south' | 'east' | 'west';
   awningColor?: string;
   houseNumber?: string;
   signText?: string;
-  hasPorch?: boolean;
-  hasGarageWing?: boolean;
-  hasBalcony?: boolean;
-  hasChimney?: boolean;
 }
 
 export interface ZoneSpot {
@@ -78,108 +61,18 @@ export interface DistrictBounds {
   maxZ: number;
 }
 
-export interface TrafficSignalSpec {
-  id: string;
-  position: [number, number, number];
-  yaw: number;
-  cycleSec: number;
-  phaseOffsetSec: number;
-  crosswalkWidth?: number;
-}
-
-export type ObstacleType =
-  | 'cone_chicane'
-  | 'jersey_barrier'
-  | 'speed_bump'
-  | 'jump_ramp'
-  | 'puddle_slick'
-  | 'parked_blocker'
-  | 'moving_traffic';
-
-export interface ObstacleLayoutSpec {
-  id: string;
-  type: ObstacleType;
-  position: [number, number, number];
-  yaw: number;
-  width?: number;
-  length?: number;
-  nearMissRadius: number;
-  boostReward: number;
-  speedPenalty?: number;
-  patrolEnd?: [number, number, number];
-}
-
 export const TOWN_BOUNDS = {
-  minX: -780,
-  maxX: 780,
-  minZ: -750,
-  maxZ: 740,
+  minX: -260,
+  maxX: 260,
+  minZ: -250,
+  maxZ: 245,
 } as const;
 
 export const PLAYER_SPAWN = { x: -23.4, y: 1.2, z: 28 };
-// Oriented directly toward m1 Gate 1/4: HQ Plaza Exit ([25, 0, 56])
-export const VAN_SPAWN = {
-  x: -20,
-  y: 1.0,
-  z: 28,
-  yaw: Math.atan2(25 - -20, 56 - 28),
-};
-
-export const HARBOR_WATER_LEVEL = -0.35;
-
-/**
- * Deterministic terrain heightfield across TOWN_BOUNDS (-780..780, -750..740).
- * - Urban core (|x| <= 230, |z| <= 215): flat y = 0 for clean city streets & buildings.
- * - Southeast harbor coastline (x > 260, z > 180): gently slopes below y < -0.2 down to -4.2m.
- * - Outer mountain ring & NW hillside: rises into rocky peaks (y > 12, up to ~42m).
- */
-export function sampleTerrainHeight(x: number, z: number): number {
-  // 1. Southeast Harbor Coastline basin
-  const harborDx = (x - 490) / 260;
-  const harborDz = (z - 450) / 260;
-  const harborDist = Math.hypot(harborDx, harborDz);
-  if (harborDist < 1.15) {
-    const t = Math.max(0, Math.min(1, (1.15 - harborDist) / 0.55));
-    const smooth = t * t * (3 - 2 * t);
-    return -4.2 * smooth;
-  }
-
-  // 2. Legacy Oopsville Lake pocket at (162, 142) kept flat/gentle or merged with harbor
-  const lakeDist = Math.hypot(x - 162, z - 142);
-  if (lakeDist < 42) {
-    const t = Math.max(0, Math.min(1, (lakeDist - 18) / 24));
-    const smooth = t * t * (3 - 2 * t);
-    return -3.2 * (1 - smooth);
-  }
-
-  // 3. Flat Urban Core
-  const coreX = Math.max(0, Math.abs(x) - 230);
-  const coreZ = Math.max(0, Math.abs(z) - 215);
-  const outDist = Math.hypot(coreX, coreZ);
-  if (outDist <= 0.01) return 0;
-
-  const blend = Math.min(1, outDist / 160);
-  const smoothBlend = blend * blend * (3 - 2 * blend);
-
-  // Deterministic multi-frequency ridge waves (fast, zero-allocation)
-  const w1 = Math.sin(x * 0.0095 + 0.7) * Math.cos(z * 0.0095 - 0.4);
-  const w2 = Math.sin(x * 0.022 - z * 0.019 + 1.4) * 0.5;
-  const w3 = Math.cos(x * 0.047 + z * 0.041) * 0.22;
-  const ridge = Math.abs(w1 + w2) * 0.75 + 0.35 + w3;
-
-  // Taller rocky mountain peaks in the NW/West/North sectors (y > 12..42)
-  const nwBoost = x < -120 || z < -120 ? 1.45 : 0.85;
-  // Keep SE coastline low as it approaches the harbor
-  const seMask =
-    x > 200 && z > 120
-      ? Math.max(0, 1 - Math.max(0, (x - 200) / 200) * Math.max(0, (z - 120) / 200))
-      : 1;
-
-  return Math.max(0, (ridge * 22 * nwBoost + 4) * smoothBlend * seMask);
-}
+export const VAN_SPAWN = { x: -20, y: 1.0, z: 28 };
 
 export const DISTRICTS: DistrictBounds[] = [
-  { id: 'hillside', name: 'Hillside Road & Villas', minX: -760, maxX: -170, minZ: -730, maxZ: -10 },
+  { id: 'hillside', name: 'Hillside Road & Villas', minX: -256, maxX: -170, minZ: -240, maxZ: -10 },
   { id: 'hq', name: 'Oops Express HQ', minX: -66, maxX: -8, minZ: 8, maxZ: 92 },
   { id: 'park', name: 'Oopsville Public Park', minX: -116, maxX: -67, minZ: 8, maxZ: 92 },
   { id: 'residential', name: 'Residential Neighbourhood', minX: -116, maxX: 56, minZ: -100, maxZ: -8 },
@@ -187,7 +80,6 @@ export const DISTRICTS: DistrictBounds[] = [
   { id: 'shopping', name: 'Shopping Street', minX: 8, maxX: 116, minZ: 8, maxZ: 48 },
   { id: 'parking', name: 'Town Parking Lot', minX: 8, maxX: 56, minZ: 49, maxZ: 92 },
   { id: 'garage', name: 'Garage & Upgrade Shop', minX: 57, maxX: 116, minZ: 49, maxZ: 92 },
-  { id: 'harbor', name: 'Southeast Harbor & Docks', minX: 180, maxX: 760, minZ: 120, maxZ: 720 },
 ];
 
 export const ROADS: RoadSegment[] = [
@@ -197,99 +89,6 @@ export const ROADS: RoadSegment[] = [
   { id: 'south-loop', x: 0, z: 140, width: 344, length: 12, axis: 'x', hasCenterLine: true },
   { id: 'west-st', x: -164, z: -4, width: 12, length: 300, axis: 'z', hasCenterLine: true },
   { id: 'east-st', x: 164, z: -4, width: 12, length: 300, axis: 'z', hasCenterLine: true },
-];
-
-export const ROAD_SPLINES: RoadSplineSpec[] = [
-  {
-    id: 'hq-market-loop',
-    name: 'HQ & Market Boulevard',
-    width: 15,
-    closed: true,
-    hasCurbs: true,
-    hasCenterLine: true,
-    points: [
-      [-32, 0.04, 56],
-      [25, 0.04, 56],
-      [78, 0.04, 48],
-      [112, 0.04, 10],
-      [88, 0.04, -54],
-      [12, 0.04, -84],
-      [-76, 0.04, -56],
-      [-104, 0.04, 12],
-      [-76, 0.04, 54],
-    ],
-  },
-  {
-    id: 'grand-ring-highway',
-    name: 'Oopsville Grand Ring',
-    width: 18,
-    closed: true,
-    hasCurbs: true,
-    hasCenterLine: true,
-    hasGuardrails: true,
-    points: [
-      [-420, 4.5, -360],
-      [0, 3.0, -440],
-      [420, 4.2, -340],
-      [560, 1.5, 0],
-      [440, 0.6, 260],
-      [180, 0.2, 460],
-      [-180, 2.5, 440],
-      [-460, 5.2, 260],
-      [-540, 7.0, -60],
-    ],
-  },
-  {
-    id: 'hillside-switchback',
-    name: 'Hillside Mountain Switchback',
-    width: 13,
-    closed: false,
-    hasCurbs: true,
-    hasCenterLine: true,
-    hasGuardrails: true,
-    points: [
-      [-164, 0.05, -148],
-      [-236, 4.0, -184],
-      [-320, 9.5, -150],
-      [-395, 14.2, -230],
-      [-330, 18.0, -320],
-      [-450, 22.5, -395],
-      [-560, 25.0, -480],
-    ],
-  },
-  {
-    id: 'harbor-coastline-drive',
-    name: 'Southeast Harbor Drive',
-    width: 14,
-    closed: false,
-    hasCurbs: true,
-    hasCenterLine: true,
-    hasGuardrails: true,
-    points: [
-      [164, 0.05, 140],
-      [250, 0.2, 195],
-      [335, 0.25, 290],
-      [460, 0.3, 250],
-      [535, 0.35, 130],
-      [560, 0.6, 0],
-    ],
-  },
-  {
-    id: 'north-south-connector',
-    name: 'North-South Arterial',
-    width: 14,
-    closed: false,
-    hasCurbs: true,
-    hasCenterLine: true,
-    points: [
-      [0, 1.5, -440],
-      [0, 0.05, -148],
-      [0, 0.05, 0],
-      [0, 0.05, 140],
-      [12, 0.2, 310],
-      [180, 0.2, 460],
-    ],
-  },
 ];
 
 export const BUILDINGS: BuildingSpec[] = [
@@ -308,7 +107,6 @@ export const BUILDINGS: BuildingSpec[] = [
     doorSide: 'north',
     awningColor: '#4E9ED8',
     signText: 'OOPS EXPRESS',
-    hasBalcony: true,
   },
   {
     id: 'house-11',
@@ -324,8 +122,6 @@ export const BUILDINGS: BuildingSpec[] = [
     roofStyle: 'gable',
     doorSide: 'south',
     houseNumber: '11',
-    hasPorch: true,
-    hasChimney: true,
   },
   {
     id: 'house-12',
@@ -338,11 +134,9 @@ export const BUILDINGS: BuildingSpec[] = [
     depth: 10,
     wallColor: '#D7ECFA',
     roofColor: '#4E9ED8',
-    roofStyle: 'hipped',
+    roofStyle: 'gable',
     doorSide: 'south',
     houseNumber: '12',
-    hasPorch: true,
-    hasGarageWing: true,
   },
   {
     id: 'house-13',
@@ -358,9 +152,6 @@ export const BUILDINGS: BuildingSpec[] = [
     roofStyle: 'gable',
     doorSide: 'north',
     houseNumber: '13',
-    hasPorch: true,
-    hasBalcony: true,
-    hasChimney: true,
   },
   {
     id: 'house-14',
@@ -373,11 +164,9 @@ export const BUILDINGS: BuildingSpec[] = [
     depth: 10,
     wallColor: '#DFF2C8',
     roofColor: '#568D5B',
-    roofStyle: 'hipped',
+    roofStyle: 'gable',
     doorSide: 'south',
     houseNumber: '14',
-    hasPorch: true,
-    hasGarageWing: true,
   },
   {
     id: 'house-15',
@@ -393,8 +182,6 @@ export const BUILDINGS: BuildingSpec[] = [
     roofStyle: 'gable',
     doorSide: 'north',
     houseNumber: '15',
-    hasBalcony: true,
-    hasChimney: true,
   },
   {
     id: 'house-16-hillside',
@@ -408,13 +195,9 @@ export const BUILDINGS: BuildingSpec[] = [
     depth: 11,
     wallColor: '#FFF3E0',
     roofColor: '#3E7CB1',
-    roofStyle: 'hipped',
+    roofStyle: 'gable',
     doorSide: 'east',
     houseNumber: '16',
-    hasPorch: true,
-    hasBalcony: true,
-    hasGarageWing: true,
-    hasChimney: true,
   },
   {
     id: 'shop-bakery',
@@ -431,7 +214,6 @@ export const BUILDINGS: BuildingSpec[] = [
     doorSide: 'north',
     awningColor: '#F16B59',
     signText: 'BAKERY',
-    hasBalcony: true,
   },
   {
     id: 'shop-electronics',
@@ -460,11 +242,10 @@ export const BUILDINGS: BuildingSpec[] = [
     depth: 10,
     wallColor: '#EADBC8',
     roofColor: '#6D4C3D',
-    roofStyle: 'hipped',
+    roofStyle: 'flat',
     doorSide: 'north',
     awningColor: '#50C878',
     signText: 'CAFE',
-    hasPorch: true,
   },
   {
     id: 'garage-shop',
@@ -481,41 +262,6 @@ export const BUILDINGS: BuildingSpec[] = [
     doorSide: 'west',
     awningColor: '#F5B942',
     signText: 'GARAGE',
-    hasGarageWing: true,
-  },
-  {
-    id: 'harbor-warehouse-1',
-    label: 'Harbor Freight Depot',
-    district: 'harbor',
-    x: 290,
-    z: 215,
-    width: 26,
-    height: 9.0,
-    depth: 16,
-    wallColor: '#CBD5E1',
-    roofColor: '#1E3A5F',
-    roofStyle: 'gable',
-    doorSide: 'west',
-    signText: 'HARBOR CARGO',
-    hasGarageWing: true,
-  },
-  {
-    id: 'mountain-chalet-1',
-    label: 'Ridge Summit Chalet',
-    district: 'hillside',
-    x: -360,
-    z: -280,
-    width: 15,
-    height: 6.4,
-    depth: 12,
-    wallColor: '#E7D3B0',
-    roofColor: '#7C2D12',
-    roofStyle: 'gable',
-    doorSide: 'south',
-    houseNumber: '24',
-    hasPorch: true,
-    hasBalcony: true,
-    hasChimney: true,
   },
 ];
 
@@ -547,139 +293,6 @@ export function getDistrictNameAt(x: number, z: number): string {
 }
 
 // ============================================================================
-// Traffic Signals & Intersection Crosswalks
-// ============================================================================
-
-export const TRAFFIC_SIGNALS: TrafficSignalSpec[] = [
-  { id: 'sig-central', position: [9, 0, 9], yaw: 0, cycleSec: 12, phaseOffsetSec: 0, crosswalkWidth: 14 },
-  { id: 'sig-hq-plaza', position: [25, 0, 64], yaw: Math.PI / 2, cycleSec: 10, phaseOffsetSec: 2, crosswalkWidth: 14 },
-  { id: 'sig-east-main', position: [173, 0, 9], yaw: 0, cycleSec: 12, phaseOffsetSec: 4, crosswalkWidth: 12 },
-  { id: 'sig-west-main', position: [-155, 0, 9], yaw: Math.PI, cycleSec: 12, phaseOffsetSec: 6, crosswalkWidth: 12 },
-  { id: 'sig-north-central', position: [9, 0, -139], yaw: Math.PI / 2, cycleSec: 11, phaseOffsetSec: 3, crosswalkWidth: 12 },
-  { id: 'sig-south-central', position: [9, 0, 149], yaw: -Math.PI / 2, cycleSec: 11, phaseOffsetSec: 5, crosswalkWidth: 12 },
-  { id: 'sig-east-south', position: [173, 0, 149], yaw: Math.PI, cycleSec: 12, phaseOffsetSec: 1, crosswalkWidth: 12 },
-  { id: 'sig-west-north', position: [-155, 0, -139], yaw: 0, cycleSec: 12, phaseOffsetSec: 7, crosswalkWidth: 12 },
-];
-
-// ============================================================================
-// Collision-Synced Obstacle Layouts
-// ============================================================================
-
-export const OBSTACLE_LAYOUTS: ObstacleLayoutSpec[] = [
-  {
-    id: 'obs-cone-1',
-    type: 'cone_chicane',
-    position: [44, 0, 48],
-    yaw: 0.3,
-    width: 3.6,
-    length: 6.5,
-    nearMissRadius: 5.0,
-    boostReward: 10,
-    speedPenalty: 0.78,
-  },
-  {
-    id: 'obs-jersey-1',
-    type: 'jersey_barrier',
-    position: [64, 0, 0],
-    yaw: Math.PI / 2,
-    width: 3.8,
-    length: 1.1,
-    nearMissRadius: 4.8,
-    boostReward: 12,
-    speedPenalty: 0.55,
-  },
-  {
-    id: 'obs-bump-1',
-    type: 'speed_bump',
-    position: [12, 0, 0],
-    yaw: Math.PI / 2,
-    width: 11.0,
-    length: 1.6,
-    nearMissRadius: 4.0,
-    boostReward: 6,
-    speedPenalty: 0.88,
-  },
-  {
-    id: 'obs-ramp-1',
-    type: 'jump_ramp',
-    position: [98, 0, 56],
-    yaw: 0,
-    width: 5.2,
-    length: 6.0,
-    nearMissRadius: 5.5,
-    boostReward: 18,
-    speedPenalty: 1.12,
-  },
-  {
-    id: 'obs-puddle-1',
-    type: 'puddle_slick',
-    position: [0, 0, -68],
-    yaw: 0.2,
-    width: 6.5,
-    length: 5.5,
-    nearMissRadius: 5.5,
-    boostReward: 10,
-    speedPenalty: 0.72,
-  },
-  {
-    id: 'obs-parked-1',
-    type: 'parked_blocker',
-    position: [-84, 0, 0],
-    yaw: Math.PI / 2,
-    width: 2.3,
-    length: 4.8,
-    nearMissRadius: 4.8,
-    boostReward: 14,
-    speedPenalty: 0.5,
-  },
-  {
-    id: 'obs-moving-1',
-    type: 'moving_traffic',
-    position: [164, 0, -60],
-    patrolEnd: [164, 0, 60],
-    yaw: 0,
-    width: 2.2,
-    length: 4.6,
-    nearMissRadius: 5.2,
-    boostReward: 16,
-    speedPenalty: 0.55,
-  },
-  {
-    id: 'obs-cone-2',
-    type: 'cone_chicane',
-    position: [-46, 0, -148],
-    yaw: 1.57,
-    width: 3.6,
-    length: 6.5,
-    nearMissRadius: 5.0,
-    boostReward: 10,
-    speedPenalty: 0.78,
-  },
-  {
-    id: 'obs-ramp-2',
-    type: 'jump_ramp',
-    position: [260, 0.2, 200],
-    yaw: 0.85,
-    width: 5.6,
-    length: 6.4,
-    nearMissRadius: 5.5,
-    boostReward: 20,
-    speedPenalty: 1.15,
-  },
-  {
-    id: 'obs-puddle-2',
-    type: 'puddle_slick',
-    position: [440, 0.5, 255],
-    yaw: -0.4,
-    width: 7.0,
-    length: 6.0,
-    nearMissRadius: 5.5,
-    boostReward: 12,
-    speedPenalty: 0.72,
-  },
-];
-
-// ============================================================================
 // Race Courses & Checkpoints (Levels 1 - 12)
 // ============================================================================
 
@@ -708,13 +321,13 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     missionId: 'm1',
     courseName: 'HQ -> Market Sprint',
     checkpoints: [
-      { id: 'm1-cp1', label: 'HQ Plaza Exit', position: [25, 0, 56], radius: 12, isSectorSplit: true },
-      { id: 'm1-cp2', label: 'Central Boulevard', position: [68, 0, 32], radius: 12 },
-      { id: 'm1-cp3', label: 'Market Corner', position: [86, 0, -24], radius: 12, isSectorSplit: true },
-      { id: 'm1-cp4', label: 'Bakery Approach', position: [32, 0, -52], radius: 13 },
+      { id: 'm1-cp1', label: 'HQ Exit Gate', position: [12, 0, 46], radius: 11, isSectorSplit: true },
+      { id: 'm1-cp2', label: 'Central Boulevard', position: [38, 0, 22], radius: 11 },
+      { id: 'm1-cp3', label: 'Market Corner', position: [56, 0, -18], radius: 11, isSectorSplit: true },
+      { id: 'm1-cp4', label: 'Bakery Approach', position: [32, 0, -42], radius: 12 },
     ],
     bonusGates: [
-      { id: 'm1-bg1', label: '+4s Alley Shortcut', position: [44, 0, 44], radius: 9, bonusTimeSec: 4, isBonusGate: true },
+      { id: 'm1-bg1', label: '+4s Alley Shortcut', position: [24, 0, 34], radius: 8, bonusTimeSec: 4, isBonusGate: true },
     ],
     finalStretchRemainingSec: 18,
   },
@@ -813,10 +426,10 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     missionId: 'm8',
     courseName: 'Grand Oopsville Finale',
     checkpoints: [
-      { id: 'm8-cp1', label: 'HQ Launch', position: [25, 0, 56], radius: 12, isSectorSplit: true },
-      { id: 'm8-cp2', label: 'Docks Chicane', position: [96, 0, 58], radius: 12 },
-      { id: 'm8-cp3', label: 'Hillside Climb', position: [38, 0, -104], radius: 12, isSectorSplit: true },
-      { id: 'm8-cp4', label: 'West Boulevard', position: [-96, 0, -18], radius: 12 },
+      { id: 'm8-cp1', label: 'HQ Launch', position: [14, 0, 52], radius: 11, isSectorSplit: true },
+      { id: 'm8-cp2', label: 'Docks Chicane', position: [96, 0, 58], radius: 11 },
+      { id: 'm8-cp3', label: 'Hillside Climb', position: [38, 0, -104], radius: 11, isSectorSplit: true },
+      { id: 'm8-cp4', label: 'West Boulevard', position: [-96, 0, -18], radius: 11 },
       { id: 'm8-cp5', label: 'Final Straight', position: [-42, 0, 62], radius: 12, isSectorSplit: true },
     ],
     bonusGates: [
@@ -830,9 +443,9 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     courseName: 'Lakeside Scenic Curve',
     checkpoints: [
       { id: 'm9-cp1', label: 'South Loop Entry', position: [120, 0, 140], radius: 12, isSectorSplit: true },
-      { id: 'm9-cp2', label: 'Harbor Coast Bend', position: [250, 0.2, 195], radius: 14 },
-      { id: 'm9-cp3', label: 'Harbor Sweeper', position: [335, 0.25, 290], radius: 14, isSectorSplit: true },
-      { id: 'm9-cp4', label: 'East Pier Return', position: [460, 0.3, 250], radius: 14 },
+      { id: 'm9-cp2', label: 'Lakeside Apex', position: [198, 0, 168], radius: 13 },
+      { id: 'm9-cp3', label: 'Harbor Sweeper', position: [168, 0, 212], radius: 13, isSectorSplit: true },
+      { id: 'm9-cp4', label: 'North Return', position: [112, 0, 198], radius: 13 },
     ],
     bonusGates: [
       { id: 'm9-bg1', label: '+5s Lakefront Apex', position: [164, 0, 140], radius: 9, bonusTimeSec: 5, isBonusGate: true },
@@ -843,13 +456,13 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     missionId: 'm10',
     courseName: 'Mountain Switchback Pass',
     checkpoints: [
-      { id: 'm10-cp1', label: 'Mountain Base', position: [-164, 0, -148], radius: 14, isSectorSplit: true },
-      { id: 'm10-cp2', label: 'West Hairpin', position: [-236, 4.0, -184], radius: 14 },
-      { id: 'm10-cp3', label: 'Mid-Ridge Bend', position: [-320, 9.5, -150], radius: 15, isSectorSplit: true },
-      { id: 'm10-cp4', label: 'Summit Curve', position: [-395, 14.2, -230], radius: 15 },
+      { id: 'm10-cp1', label: 'Mountain Base', position: [-164, 0, -24], radius: 13, isSectorSplit: true },
+      { id: 'm10-cp2', label: 'West Hairpin', position: [-226, 3.8, -58], radius: 14 },
+      { id: 'm10-cp3', label: 'Mid-Ridge Bend', position: [-176, 7.6, -112], radius: 14, isSectorSplit: true },
+      { id: 'm10-cp4', label: 'Summit Curve', position: [-232, 11.2, -166], radius: 14 },
     ],
     bonusGates: [
-      { id: 'm10-bg1', label: '+6s Summit Boost', position: [-330, 18.0, -320], radius: 11, bonusTimeSec: 6, isBonusGate: true },
+      { id: 'm10-bg1', label: '+6s Summit Boost', position: [-184, 13.5, -206], radius: 10, bonusTimeSec: 6, isBonusGate: true },
     ],
     finalStretchRemainingSec: 25,
   },
@@ -857,13 +470,13 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     missionId: 'm11',
     courseName: 'East Valley Bypass',
     checkpoints: [
-      { id: 'm11-cp1', label: 'East Straight', position: [164, 0, 0], radius: 13, isSectorSplit: true },
-      { id: 'm11-cp2', label: 'Grand Ring East', position: [560, 1.5, 0], radius: 16 },
-      { id: 'm11-cp3', label: 'North Ridge Turn', position: [420, 4.2, -340], radius: 16, isSectorSplit: true },
-      { id: 'm11-cp4', label: 'North Ring', position: [0, 3.0, -440], radius: 15 },
+      { id: 'm11-cp1', label: 'East Straight', position: [164, 0, 0], radius: 12, isSectorSplit: true },
+      { id: 'm11-cp2', label: 'Valley Sweeper', position: [226, 0, -38], radius: 13 },
+      { id: 'm11-cp3', label: 'North Ridge Turn', position: [218, 0, -116], radius: 13, isSectorSplit: true },
+      { id: 'm11-cp4', label: 'North Ring', position: [64, 0, -148], radius: 12 },
     ],
     bonusGates: [
-      { id: 'm11-bg1', label: '+5s Valley Apex', position: [440, 0.6, 260], radius: 10, bonusTimeSec: 5, isBonusGate: true },
+      { id: 'm11-bg1', label: '+5s Valley Apex', position: [164, 0, -148], radius: 9, bonusTimeSec: 5, isBonusGate: true },
     ],
     finalStretchRemainingSec: 22,
   },
@@ -871,16 +484,16 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     missionId: 'm12',
     courseName: 'Grand Oopsville Championship',
     checkpoints: [
-      { id: 'm12-cp1', label: 'HQ Plaza Exit', position: [25, 0, 56], radius: 13, isSectorSplit: true },
-      { id: 'm12-cp2', label: 'Harbor Coastline', position: [335, 0.25, 290], radius: 15 },
-      { id: 'm12-cp3', label: 'East Ring Straight', position: [560, 1.5, 0], radius: 16, isSectorSplit: true },
-      { id: 'm12-cp4', label: 'North Ring', position: [0, 3.0, -440], radius: 15 },
-      { id: 'm12-cp5', label: 'Mountain Ascent', position: [-320, 9.5, -150], radius: 15, isSectorSplit: true },
-      { id: 'm12-cp6', label: 'Summit Hairpin', position: [-450, 22.5, -395], radius: 16 },
+      { id: 'm12-cp1', label: 'South Causeway', position: [96, 0, 140], radius: 13, isSectorSplit: true },
+      { id: 'm12-cp2', label: 'Lakeside Bend', position: [198, 0, 168], radius: 13 },
+      { id: 'm12-cp3', label: 'East Valley Bypass', position: [226, 0, -38], radius: 13, isSectorSplit: true },
+      { id: 'm12-cp4', label: 'North Loop', position: [0, 0, -148], radius: 13 },
+      { id: 'm12-cp5', label: 'Mountain Ascent', position: [-226, 3.8, -58], radius: 14, isSectorSplit: true },
+      { id: 'm12-cp6', label: 'Summit Hairpin', position: [-232, 11.2, -166], radius: 14 },
     ],
     bonusGates: [
-      { id: 'm12-bg1', label: '+6s Harbor Boost', position: [460, 0.3, 250], radius: 10, bonusTimeSec: 6, isBonusGate: true },
-      { id: 'm12-bg2', label: '+6s Ridge Boost', position: [-395, 14.2, -230], radius: 10, bonusTimeSec: 6, isBonusGate: true },
+      { id: 'm12-bg1', label: '+6s Valley Boost', position: [218, 0, -116], radius: 9, bonusTimeSec: 6, isBonusGate: true },
+      { id: 'm12-bg2', label: '+6s Ridge Boost', position: [-176, 7.6, -112], radius: 9, bonusTimeSec: 6, isBonusGate: true },
     ],
     finalStretchRemainingSec: 30,
   },
