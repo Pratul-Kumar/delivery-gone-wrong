@@ -1,6 +1,7 @@
 // ============================================================================
-// Oopsville Unified Map File (Bounds, Districts, Roads, Buildings, Spots,
-// Race Courses, Checkpoints, Bonus Gates, Meme Stops & Audio Slot Manifests)
+// Oopsville Unified Map File (3x+ Sculpted Terrain, Curved Road Splines,
+// Districts, Detailed Buildings, Traffic Signals, Obstacles, Race Courses m1-m12,
+// Meme Stops & Subpath-Safe Audio Slot Manifests)
 // ============================================================================
 
 export type DistrictId =
@@ -12,6 +13,8 @@ export type DistrictId =
   | 'construction'
   | 'hillside'
   | 'parking'
+  | 'docks'
+  | 'mountains'
   | 'streets';
 
 export interface RoadSegment {
@@ -22,6 +25,24 @@ export interface RoadSegment {
   length: number;
   hasCenterLine: boolean;
   axis: 'x' | 'z';
+}
+
+export interface RoadSplinePoint {
+  x: number;
+  y: number;
+  z: number;
+  width: number;
+  bankAngle?: number;
+  hasGuardrail?: boolean;
+}
+
+export interface RoadSplineSpec {
+  id: string;
+  label: string;
+  closed: boolean;
+  hasCenterLine: boolean;
+  curbHeight: number;
+  points: RoadSplinePoint[];
 }
 
 export interface BuildingSpec {
@@ -36,11 +57,15 @@ export interface BuildingSpec {
   depth: number;
   wallColor: string;
   roofColor: string;
-  roofStyle: 'flat' | 'gable';
+  roofStyle: 'flat' | 'gable' | 'hipped';
   doorSide: 'north' | 'south' | 'east' | 'west';
   awningColor?: string;
   houseNumber?: string;
   signText?: string;
+  hasPorch?: boolean;
+  hasGarageWing?: boolean;
+  hasBalcony?: boolean;
+  hasChimney?: boolean;
 }
 
 export interface ZoneSpot {
@@ -61,34 +86,173 @@ export interface DistrictBounds {
   maxZ: number;
 }
 
+export interface TrafficSignalSpec {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  rotationY: number;
+  cycleSec: number;
+  phaseOffsetSec: number;
+  hasCrosswalk: boolean;
+}
+
+export type ObstacleKind =
+  | 'cone_chicane'
+  | 'jersey_barrier'
+  | 'speed_bump'
+  | 'jump_ramp'
+  | 'puddle_slick'
+  | 'parked_blocker'
+  | 'moving_traffic';
+
+export interface ObstacleLayoutSpec {
+  id: string;
+  kind: ObstacleKind;
+  position: [number, number, number];
+  rotationY: number;
+  width: number;
+  length: number;
+  height: number;
+  damageOnHit: number;
+  speedPenalty: number;
+  nearMissRadius: number;
+  boostReward: number;
+  patrolDistance?: number;
+  patrolSpeed?: number;
+}
+
+// 3x+ expanded Oopsville envelope (town core + valley + coastal docks + mountain rim)
 export const TOWN_BOUNDS = {
-  minX: -260,
-  maxX: 260,
-  minZ: -250,
-  maxZ: 245,
+  minX: -780,
+  maxX: 780,
+  minZ: -750,
+  maxZ: 740,
 } as const;
 
-export const PLAYER_SPAWN = { x: -23.4, y: 1.2, z: 28 };
-export const VAN_SPAWN = { x: -20, y: 1.0, z: 28 };
+// Spawned directly on the main circuit straight facing Gate 1
+export const PLAYER_SPAWN = { x: -66, y: 0.4, z: 60 };
+export const VAN_SPAWN = { x: -56, y: 0.4, z: 60 };
 
 export const DISTRICTS: DistrictBounds[] = [
-  { id: 'hillside', name: 'Hillside Road & Villas', minX: -256, maxX: -170, minZ: -240, maxZ: -10 },
-  { id: 'hq', name: 'Oops Express HQ', minX: -66, maxX: -8, minZ: 8, maxZ: 92 },
-  { id: 'park', name: 'Oopsville Public Park', minX: -116, maxX: -67, minZ: 8, maxZ: 92 },
-  { id: 'residential', name: 'Residential Neighbourhood', minX: -116, maxX: 56, minZ: -100, maxZ: -8 },
-  { id: 'construction', name: 'Construction Zone', minX: 57, maxX: 116, minZ: -100, maxZ: -8 },
-  { id: 'shopping', name: 'Shopping Street', minX: 8, maxX: 116, minZ: 8, maxZ: 48 },
-  { id: 'parking', name: 'Town Parking Lot', minX: 8, maxX: 56, minZ: 49, maxZ: 92 },
-  { id: 'garage', name: 'Garage & Upgrade Shop', minX: 57, maxX: 116, minZ: 49, maxZ: 92 },
+  { id: 'mountains', name: 'Oopsville Mountain Ridge', minX: -760, maxX: -480, minZ: -720, maxZ: -60 },
+  { id: 'hillside', name: 'Hillside Road & Villas', minX: -520, maxX: -280, minZ: -620, maxZ: -40 },
+  { id: 'hq', name: 'Oops Express HQ', minX: -190, maxX: -24, minZ: 24, maxZ: 250 },
+  { id: 'park', name: 'Oopsville Central Park', minX: -340, maxX: -195, minZ: 24, maxZ: 250 },
+  { id: 'residential', name: 'Residential Neighbourhood', minX: -330, maxX: 165, minZ: -290, maxZ: -24 },
+  { id: 'construction', name: 'Construction & Quarry Zone', minX: 170, maxX: 360, minZ: -290, maxZ: -24 },
+  { id: 'shopping', name: 'Shopping Boulevard', minX: 24, maxX: 340, minZ: 24, maxZ: 145 },
+  { id: 'parking', name: 'Central Plaza Parking', minX: 24, maxX: 165, minZ: 150, maxZ: 260 },
+  { id: 'garage', name: 'Wrench & Duct Tape Garage', minX: 170, maxX: 340, minZ: 150, maxZ: 260 },
+  { id: 'docks', name: 'Oopsville Harbor & Docks', minX: 260, maxX: 680, minZ: 280, maxZ: 660 },
 ];
 
+// Deterministic sculpted heightfield shared by terrain mesh, roads, buildings & physics
+export function sampleTerrainHeight(x: number, z: number): number {
+  const distFromCenter = Math.hypot(x * 0.85, z * 0.85);
+  if (distFromCenter < 260) {
+    return 0;
+  }
+
+  // Southeast harbor shoreline drop-off
+  if (x > 250 && z > 270) {
+    const seaBlend = Math.min(1, Math.max(0, (x - 460) / 260 + (z - 460) / 260));
+    return -seaBlend * 3.5;
+  }
+
+  // Northwest hillside terraces & mountain ridge
+  let elevation = 0;
+  if (x < -250 && z < -40) {
+    const westFactor = Math.min(1, Math.max(0, (-x - 250) / 480));
+    const northFactor = Math.min(1, Math.max(0, (-z - 40) / 620));
+    const ridge = Math.pow(westFactor * 0.7 + northFactor * 0.5, 1.35) * 44;
+    const undulation = Math.sin(x * 0.018) * Math.cos(z * 0.018) * 3.2;
+    elevation += ridge + undulation;
+  }
+
+  // Outer mountain rim framing the horizon on all sides
+  const edgeX = Math.max(0, Math.abs(x) - 520) / 260;
+  const edgeZ = Math.max(0, Math.abs(z) - 500) / 250;
+  const rim = Math.max(edgeX, edgeZ);
+  if (rim > 0) {
+    const peakNoise =
+      Math.sin(x * 0.025 + 1.1) * 6.5 +
+      Math.cos(z * 0.022 - 0.7) * 6.5 +
+      Math.sin((x + z) * 0.015) * 5.0;
+    elevation += Math.pow(rim, 1.45) * 58 + Math.max(0, peakNoise) * rim;
+  }
+
+  return Number(elevation.toFixed(3));
+}
+
+// Primary spline-based curved road network
+export const ROAD_SPLINES: RoadSplineSpec[] = [
+  {
+    id: 'grand-oops-circuit',
+    label: 'Grand Oopsville Outer Ring',
+    closed: true,
+    hasCenterLine: true,
+    curbHeight: 0.18,
+    points: [
+      { x: -60, y: 0, z: 60, width: 18 },
+      { x: 90, y: 0, z: 54, width: 18 },
+      { x: 240, y: 0, z: 68, width: 18, bankAngle: 0.03 },
+      { x: 380, y: 0, z: 190, width: 18, bankAngle: 0.05 },
+      { x: 470, y: 0, z: 390, width: 18, hasGuardrail: true },
+      { x: 340, y: 0, z: 530, width: 18, bankAngle: 0.05, hasGuardrail: true },
+      { x: 110, y: 0, z: 480, width: 18 },
+      { x: -120, y: 0, z: 410, width: 18 },
+      { x: -290, y: 0, z: 260, width: 18, bankAngle: 0.04 },
+      { x: -320, y: 0, z: 40, width: 18 },
+      { x: -260, y: 0, z: -160, width: 18 },
+      { x: -110, y: 0, z: -260, width: 18, bankAngle: 0.04 },
+      { x: 120, y: 0, z: -270, width: 18 },
+      { x: 330, y: 0, z: -210, width: 18, bankAngle: 0.05 },
+      { x: 460, y: 0, z: -60, width: 18, bankAngle: 0.04 },
+      { x: 360, y: 0, z: 35, width: 18 },
+    ],
+  },
+  {
+    id: 'hillside-switchbacks',
+    label: 'Hillside Mountain Switchbacks',
+    closed: false,
+    hasCenterLine: true,
+    curbHeight: 0.2,
+    points: [
+      { x: -260, y: 0, z: -160, width: 15, hasGuardrail: true },
+      { x: -380, y: 4.5, z: -185, width: 15, bankAngle: 0.06, hasGuardrail: true },
+      { x: -495, y: 10.2, z: -265, width: 15, bankAngle: 0.08, hasGuardrail: true },
+      { x: -395, y: 15.8, z: -365, width: 15, bankAngle: 0.08, hasGuardrail: true },
+      { x: -545, y: 21.5, z: -465, width: 15, bankAngle: 0.08, hasGuardrail: true },
+      { x: -440, y: 26.0, z: -575, width: 15, bankAngle: 0.06, hasGuardrail: true },
+      { x: -280, y: 18.0, z: -540, width: 15, bankAngle: 0.05, hasGuardrail: true },
+      { x: -165, y: 7.5, z: -410, width: 15, hasGuardrail: true },
+      { x: -110, y: 0, z: -260, width: 15 },
+    ],
+  },
+  {
+    id: 'central-boulevard-s',
+    label: 'Central S-Curve Boulevard',
+    closed: false,
+    hasCenterLine: true,
+    curbHeight: 0.16,
+    points: [
+      { x: -110, y: 0, z: -260, width: 16 },
+      { x: -65, y: 0, z: -130, width: 16, bankAngle: 0.03 },
+      { x: 25, y: 0, z: -15, width: 16 },
+      { x: -35, y: 0, z: 120, width: 16, bankAngle: 0.03 },
+      { x: 35, y: 0, z: 270, width: 16 },
+      { x: 110, y: 0, z: 480, width: 16 },
+    ],
+  },
+];
+
+// Legacy road connectors kept in sync for backward compatibility
 export const ROADS: RoadSegment[] = [
-  { id: 'main-ave', x: 0, z: 0, width: 420, length: 14, axis: 'x', hasCenterLine: true },
-  { id: 'central-st', x: 0, z: 0, width: 14, length: 340, axis: 'z', hasCenterLine: true },
-  { id: 'north-loop', x: 0, z: -148, width: 344, length: 12, axis: 'x', hasCenterLine: true },
-  { id: 'south-loop', x: 0, z: 140, width: 344, length: 12, axis: 'x', hasCenterLine: true },
-  { id: 'west-st', x: -164, z: -4, width: 12, length: 300, axis: 'z', hasCenterLine: true },
-  { id: 'east-st', x: 164, z: -4, width: 12, length: 300, axis: 'z', hasCenterLine: true },
+  { id: 'hq-connector', x: -60, z: 60, width: 180, length: 16, axis: 'x', hasCenterLine: true },
+  { id: 'market-connector', x: 140, z: 60, width: 220, length: 16, axis: 'x', hasCenterLine: true },
+  { id: 'north-crosstown', x: 10, z: -265, width: 240, length: 16, axis: 'x', hasCenterLine: true },
+  { id: 'central-spine', x: 0, z: 0, width: 16, length: 520, axis: 'z', hasCenterLine: true },
 ];
 
 export const BUILDINGS: BuildingSpec[] = [
@@ -96,134 +260,153 @@ export const BUILDINGS: BuildingSpec[] = [
     id: 'oops-hq',
     label: 'Oops Express HQ',
     district: 'hq',
-    x: -42,
-    z: 50,
-    width: 22,
-    height: 8.6,
-    depth: 16,
+    x: -112,
+    z: 132,
+    width: 34,
+    height: 11.5,
+    depth: 24,
     wallColor: '#F5B942',
     roofColor: '#2E5E8C',
     roofStyle: 'flat',
     doorSide: 'north',
     awningColor: '#4E9ED8',
     signText: 'OOPS EXPRESS',
+    hasGarageWing: true,
   },
   {
     id: 'house-11',
     label: 'House #11',
     district: 'residential',
-    x: -90,
-    z: -38,
-    width: 12,
-    height: 5.4,
-    depth: 10,
+    x: -235,
+    z: -95,
+    width: 18,
+    height: 7.4,
+    depth: 15,
     wallColor: '#F6E6C2',
     roofColor: '#D96B43',
-    roofStyle: 'gable',
+    roofStyle: 'hipped',
     doorSide: 'south',
     houseNumber: '11',
+    hasPorch: true,
+    hasGarageWing: true,
+    hasChimney: true,
   },
   {
     id: 'house-12',
     label: 'House #12',
     district: 'residential',
-    x: -40,
-    z: -38,
-    width: 12,
-    height: 5.6,
-    depth: 10,
+    x: -135,
+    z: -95,
+    width: 18,
+    height: 7.8,
+    depth: 15,
     wallColor: '#D7ECFA',
     roofColor: '#4E9ED8',
     roofStyle: 'gable',
     doorSide: 'south',
     houseNumber: '12',
+    hasPorch: true,
+    hasBalcony: true,
+    hasChimney: true,
   },
   {
     id: 'house-13',
     label: 'House #13',
     district: 'residential',
-    x: -66,
-    z: -76,
-    width: 13,
-    height: 5.8,
-    depth: 10,
+    x: -185,
+    z: -195,
+    width: 20,
+    height: 8.2,
+    depth: 16,
     wallColor: '#F9D5DF',
     roofColor: '#9C528B',
-    roofStyle: 'gable',
+    roofStyle: 'hipped',
     doorSide: 'north',
     houseNumber: '13',
+    hasPorch: true,
+    hasGarageWing: true,
+    hasBalcony: true,
   },
   {
     id: 'house-14',
     label: 'House #14',
     district: 'residential',
-    x: 30,
-    z: -38,
-    width: 12,
-    height: 5.4,
-    depth: 10,
+    x: 95,
+    z: -95,
+    width: 18,
+    height: 7.5,
+    depth: 15,
     wallColor: '#DFF2C8',
     roofColor: '#568D5B',
     roofStyle: 'gable',
     doorSide: 'south',
     houseNumber: '14',
+    hasPorch: true,
+    hasChimney: true,
   },
   {
     id: 'house-15',
     label: 'House #15',
     district: 'residential',
-    x: 30,
-    z: -76,
-    width: 12,
-    height: 5.8,
-    depth: 10,
+    x: 95,
+    z: -195,
+    width: 19,
+    height: 8.0,
+    depth: 16,
     wallColor: '#FFE5B4',
     roofColor: '#C86442',
-    roofStyle: 'gable',
+    roofStyle: 'hipped',
     doorSide: 'north',
     houseNumber: '15',
+    hasPorch: true,
+    hasGarageWing: true,
   },
   {
     id: 'house-16-hillside',
     label: 'Hillside Villa #16',
     district: 'hillside',
-    x: -172,
-    y: 9.0,
-    z: -154,
-    width: 14,
-    height: 6.0,
-    depth: 11,
+    x: -440,
+    y: 26.0,
+    z: -612,
+    width: 24,
+    height: 9.2,
+    depth: 18,
     wallColor: '#FFF3E0',
     roofColor: '#3E7CB1',
-    roofStyle: 'gable',
-    doorSide: 'east',
+    roofStyle: 'hipped',
+    doorSide: 'south',
     houseNumber: '16',
+    hasPorch: true,
+    hasBalcony: true,
+    hasGarageWing: true,
+    hasChimney: true,
   },
   {
     id: 'shop-bakery',
     label: 'Crust & Chaos Bakery',
     district: 'shopping',
-    x: 28,
-    z: 30,
-    width: 14,
-    height: 6.2,
-    depth: 10,
+    x: 88,
+    z: 96,
+    width: 22,
+    height: 8.4,
+    depth: 16,
     wallColor: '#FCE3B4',
     roofColor: '#D67D51',
     roofStyle: 'flat',
     doorSide: 'north',
     awningColor: '#F16B59',
     signText: 'BAKERY',
+    hasBalcony: true,
   },
   {
     id: 'shop-electronics',
     label: 'Sparky Electronics',
     district: 'shopping',
-    x: 62,
-    z: 30,
-    width: 14,
-    height: 6.8,
-    depth: 10,
+    x: 168,
+    z: 96,
+    width: 22,
+    height: 9.0,
+    depth: 16,
     wallColor: '#D3E5F5',
     roofColor: '#3A5A78',
     roofStyle: 'flat',
@@ -235,52 +418,73 @@ export const BUILDINGS: BuildingSpec[] = [
     id: 'shop-cafe',
     label: 'Bean Spill Cafe',
     district: 'shopping',
-    x: 96,
-    z: 30,
-    width: 13,
-    height: 5.8,
-    depth: 10,
+    x: 248,
+    z: 96,
+    width: 20,
+    height: 8.0,
+    depth: 16,
     wallColor: '#EADBC8',
     roofColor: '#6D4C3D',
-    roofStyle: 'flat',
+    roofStyle: 'hipped',
     doorSide: 'north',
     awningColor: '#50C878',
     signText: 'CAFE',
+    hasPorch: true,
   },
   {
     id: 'garage-shop',
     label: 'Wrench & Duct Tape Garage',
     district: 'garage',
-    x: 92,
-    z: 74,
-    width: 20,
-    height: 7.2,
-    depth: 14,
+    x: 245,
+    z: 208,
+    width: 30,
+    height: 9.6,
+    depth: 20,
     wallColor: '#43505E',
     roofColor: '#F5B942',
     roofStyle: 'flat',
     doorSide: 'west',
     awningColor: '#F5B942',
     signText: 'GARAGE',
+    hasGarageWing: true,
+  },
+  {
+    id: 'docks-warehouse',
+    label: 'Oopsville Harbor Warehouse',
+    district: 'docks',
+    x: 410,
+    z: 455,
+    width: 38,
+    height: 12.0,
+    depth: 24,
+    wallColor: '#3D5A73',
+    roofColor: '#D97706',
+    roofStyle: 'gable',
+    doorSide: 'north',
+    awningColor: '#F5B942',
+    signText: 'HARBOR DOCKS',
+    hasGarageWing: true,
   },
 ];
 
 export const PICKUP_POINTS: ZoneSpot[] = [
-  { id: 'pickup-hq', label: 'HQ Loading Dock', district: 'hq', x: -26, y: 0.15, z: 30.5 },
-  { id: 'pickup-bakery', label: 'Bakery Counter', district: 'shopping', x: 28, y: 0.15, z: 18 },
-  { id: 'pickup-tech', label: 'Tech Shop Backroom', district: 'shopping', x: 62, y: 0.15, z: 18 },
-  { id: 'pickup-construction', label: 'Site Supply Drop', district: 'construction', x: 80, y: 0.15, z: -48 },
+  { id: 'pickup-hq', label: 'HQ Loading Dock', district: 'hq', x: -78, y: 0.15, z: 86 },
+  { id: 'pickup-bakery', label: 'Bakery Counter', district: 'shopping', x: 88, y: 0.15, z: 72 },
+  { id: 'pickup-tech', label: 'Tech Shop Backroom', district: 'shopping', x: 168, y: 0.15, z: 72 },
+  { id: 'pickup-construction', label: 'Site Supply Drop', district: 'construction', x: 245, y: 0.15, z: -135 },
+  { id: 'pickup-docks', label: 'Harbor Container Bay', district: 'docks', x: 410, y: 0.15, z: 428 },
 ];
 
 export const CUSTOMER_DESTINATIONS: ZoneSpot[] = [
-  { id: 'dest-house-11', label: 'House #11 Porch', district: 'residential', x: -90, y: 0.15, z: -24 },
-  { id: 'dest-house-12', label: 'House #12 Porch', district: 'residential', x: -40, y: 0.15, z: -24 },
-  { id: 'dest-house-13', label: 'House #13 Porch', district: 'residential', x: -66, y: 0.15, z: -90 },
-  { id: 'dest-house-14', label: 'House #14 Porch', district: 'residential', x: 30, y: 0.15, z: -24 },
-  { id: 'dest-house-15', label: 'House #15 Porch', district: 'residential', x: 30, y: 0.15, z: -90 },
-  { id: 'dest-house-16', label: 'Hillside Villa #16', district: 'hillside', x: -158, y: 9.15, z: -154 },
-  { id: 'dest-park', label: 'Park Fountain Plaza', district: 'park', x: -92, y: 0.15, z: 62 },
-  { id: 'dest-cafe', label: 'Bean Spill Cafe Patio', district: 'shopping', x: 96, y: 0.15, z: 18 },
+  { id: 'dest-house-11', label: 'House #11 Porch', district: 'residential', x: -235, y: 0.15, z: -72 },
+  { id: 'dest-house-12', label: 'House #12 Porch', district: 'residential', x: -135, y: 0.15, z: -72 },
+  { id: 'dest-house-13', label: 'House #13 Porch', district: 'residential', x: -185, y: 0.15, z: -218 },
+  { id: 'dest-house-14', label: 'House #14 Porch', district: 'residential', x: 95, y: 0.15, z: -72 },
+  { id: 'dest-house-15', label: 'House #15 Porch', district: 'residential', x: 95, y: 0.15, z: -218 },
+  { id: 'dest-house-16', label: 'Hillside Villa #16', district: 'hillside', x: -440, y: 26.15, z: -582 },
+  { id: 'dest-park', label: 'Park Fountain Plaza', district: 'park', x: -265, y: 0.15, z: 145 },
+  { id: 'dest-cafe', label: 'Bean Spill Cafe Patio', district: 'shopping', x: 248, y: 0.15, z: 72 },
+  { id: 'dest-docks', label: 'Oopsville Docks Pier', district: 'docks', x: 355, y: 0.15, z: 515 },
 ];
 
 export function getDistrictNameAt(x: number, z: number): string {
@@ -289,11 +493,151 @@ export function getDistrictNameAt(x: number, z: number): string {
       return d.name;
     }
   }
-  return 'Oopsville Streets';
+  return 'Oopsville Valley Roads';
 }
 
 // ============================================================================
-// Race Courses & Checkpoints (Levels 1 - 12)
+// Working Intersection Traffic Signals
+// ============================================================================
+
+export const TRAFFIC_SIGNALS: TrafficSignalSpec[] = [
+  { id: 'sig-hq-plaza', x: -60, y: 0, z: 60, rotationY: 0, cycleSec: 14, phaseOffsetSec: 0, hasCrosswalk: true },
+  { id: 'sig-central-north', x: -65, y: 0, z: -130, rotationY: 0.35, cycleSec: 14, phaseOffsetSec: 4, hasCrosswalk: true },
+  { id: 'sig-central-mid', x: 25, y: 0, z: -15, rotationY: -0.25, cycleSec: 12, phaseOffsetSec: 7, hasCrosswalk: true },
+  { id: 'sig-shopping-east', x: 240, y: 0, z: 68, rotationY: 0.2, cycleSec: 14, phaseOffsetSec: 2, hasCrosswalk: true },
+  { id: 'sig-south-causeway', x: 35, y: 0, z: 270, rotationY: 0.15, cycleSec: 15, phaseOffsetSec: 9, hasCrosswalk: true },
+  { id: 'sig-harbor-gate', x: 340, y: 0, z: 530, rotationY: -0.4, cycleSec: 16, phaseOffsetSec: 5, hasCrosswalk: true },
+  { id: 'sig-north-ridge', x: -110, y: 0, z: -260, rotationY: 0.1, cycleSec: 14, phaseOffsetSec: 11, hasCrosswalk: true },
+];
+
+// ============================================================================
+// Collision-Synced Track Obstacles, Chicanes, Ramps & Hazards
+// ============================================================================
+
+export const OBSTACLE_LAYOUTS: ObstacleLayoutSpec[] = [
+  {
+    id: 'obs-hq-chicane-1',
+    kind: 'cone_chicane',
+    position: [18, 0, 57],
+    rotationY: 0.08,
+    width: 5.5,
+    length: 12,
+    height: 1.0,
+    damageOnHit: 4,
+    speedPenalty: 0.85,
+    nearMissRadius: 4.5,
+    boostReward: 12,
+  },
+  {
+    id: 'obs-market-barrier-1',
+    kind: 'jersey_barrier',
+    position: [155, 0, 62],
+    rotationY: 0.12,
+    width: 4.2,
+    length: 1.4,
+    height: 1.15,
+    damageOnHit: 16,
+    speedPenalty: 0.45,
+    nearMissRadius: 5.0,
+    boostReward: 16,
+  },
+  {
+    id: 'obs-boulevard-bump-1',
+    kind: 'speed_bump',
+    position: [-2, 0, -68],
+    rotationY: 0.35,
+    width: 14,
+    length: 1.8,
+    height: 0.28,
+    damageOnHit: 6,
+    speedPenalty: 0.78,
+    nearMissRadius: 0,
+    boostReward: 0,
+  },
+  {
+    id: 'obs-construction-ramp-1',
+    kind: 'jump_ramp',
+    position: [315, 0, -215],
+    rotationY: 0.48,
+    width: 7.5,
+    length: 11.0,
+    height: 1.9,
+    damageOnHit: 0,
+    speedPenalty: 1.08,
+    nearMissRadius: 6.0,
+    boostReward: 22,
+  },
+  {
+    id: 'obs-docks-slick-1',
+    kind: 'puddle_slick',
+    position: [435, 0, 340],
+    rotationY: 0.25,
+    width: 7.0,
+    length: 9.0,
+    height: 0.05,
+    damageOnHit: 3,
+    speedPenalty: 0.75,
+    nearMissRadius: 5.2,
+    boostReward: 14,
+  },
+  {
+    id: 'obs-harbor-traffic-1',
+    kind: 'moving_traffic',
+    position: [220, 0, 505],
+    rotationY: -0.22,
+    width: 2.6,
+    length: 5.4,
+    height: 2.1,
+    damageOnHit: 18,
+    speedPenalty: 0.4,
+    nearMissRadius: 5.5,
+    boostReward: 20,
+    patrolDistance: 65,
+    patrolSpeed: 11,
+  },
+  {
+    id: 'obs-hillside-barrier-1',
+    kind: 'jersey_barrier',
+    position: [-488, 10.2, -262],
+    rotationY: -0.75,
+    width: 4.5,
+    length: 1.4,
+    height: 1.15,
+    damageOnHit: 18,
+    speedPenalty: 0.42,
+    nearMissRadius: 5.2,
+    boostReward: 18,
+  },
+  {
+    id: 'obs-hillside-ramp-2',
+    kind: 'jump_ramp',
+    position: [-435, 15.8, -365],
+    rotationY: -1.1,
+    width: 7.0,
+    length: 10.5,
+    height: 1.8,
+    damageOnHit: 0,
+    speedPenalty: 1.1,
+    nearMissRadius: 6.0,
+    boostReward: 24,
+  },
+  {
+    id: 'obs-west-parked-truck',
+    kind: 'parked_blocker',
+    position: [-316, 0, 85],
+    rotationY: 0.14,
+    width: 2.8,
+    length: 6.4,
+    height: 2.5,
+    damageOnHit: 15,
+    speedPenalty: 0.45,
+    nearMissRadius: 5.0,
+    boostReward: 16,
+  },
+];
+
+// ============================================================================
+// Race Courses & Checkpoints (Levels 1 - 12, aligned to Curved Splines)
 // ============================================================================
 
 export interface RaceCheckpointSpec {
@@ -319,39 +663,37 @@ export interface RaceCourseSpec {
 export const RACE_COURSES: Record<string, RaceCourseSpec> = {
   m1: {
     missionId: 'm1',
-    courseName: 'HQ -> Market Sprint',
+    courseName: 'HQ -> Shopping Boulevard Sprint',
     checkpoints: [
-      { id: 'm1-cp1', label: 'HQ Exit Gate', position: [12, 0, 46], radius: 11, isSectorSplit: true },
-      { id: 'm1-cp2', label: 'Central Boulevard', position: [38, 0, 22], radius: 11 },
-      { id: 'm1-cp3', label: 'Market Corner', position: [56, 0, -18], radius: 11, isSectorSplit: true },
-      { id: 'm1-cp4', label: 'Bakery Approach', position: [32, 0, -42], radius: 12 },
+      { id: 'm1-cp1', label: 'HQ Plaza Exit', position: [25, 0, 56], radius: 15, isSectorSplit: true },
+      { id: 'm1-cp2', label: 'Market Sweeper', position: [165, 0, 62], radius: 15 },
+      { id: 'm1-cp3', label: 'East Curve Apex', position: [285, 0, 95], radius: 15, isSectorSplit: true },
+      { id: 'm1-cp4', label: 'Bakery Approach', position: [110, 0, 72], radius: 16 },
     ],
     bonusGates: [
-      { id: 'm1-bg1', label: '+4s Alley Shortcut', position: [24, 0, 34], radius: 8, bonusTimeSec: 4, isBonusGate: true },
+      { id: 'm1-bg1', label: '+4s Boulevard Apex', position: [95, 0, 54], radius: 11, bonusTimeSec: 4, isBonusGate: true },
     ],
     finalStretchRemainingSec: 18,
   },
   m2: {
     missionId: 'm2',
-    courseName: 'Fragile Glass Circuit',
+    courseName: 'Fragile Glass S-Curve Circuit',
     checkpoints: [
-      { id: 'm2-cp1', label: 'Bakery Turn', position: [32, 0, -32], radius: 11, isSectorSplit: true },
-      { id: 'm2-cp2', label: 'North Ring', position: [-18, 0, -64], radius: 11 },
-      { id: 'm2-cp3', label: 'Town Square', position: [-68, 0, -24], radius: 11, isSectorSplit: true },
-      { id: 'm2-cp4', label: 'Glassworks Lane', position: [-88, 0, 24], radius: 12 },
+      { id: 'm2-cp1', label: 'Central S-Entry', position: [25, 0, -15], radius: 15, isSectorSplit: true },
+      { id: 'm2-cp2', label: 'North Ridge Turn', position: [-65, 0, -130], radius: 15 },
+      { id: 'm2-cp3', label: 'Residential Sweeper', position: [-185, 0, -210], radius: 15, isSectorSplit: true },
+      { id: 'm2-cp4', label: 'West Park Curve', position: [-295, 0, -60], radius: 16 },
     ],
     bonusGates: [
-      { id: 'm2-bg1', label: '+5s Smooth Apex', position: [-42, 0, -48], radius: 8, bonusTimeSec: 5, isBonusGate: true },
+      { id: 'm2-bg1', label: '+5s Smooth S-Apex', position: [-110, 0, -260], radius: 11, bonusTimeSec: 5, isBonusGate: true },
     ],
     finalStretchRemainingSec: 20,
   },
   m3: {
     missionId: 'm3',
-    courseName: 'Wrong Address Detour',
+    courseName: 'Wrong Address Valley Detour',
     checkpoints: [
-      { id: 'm3-cp1', label: 'Depot Straight', position: [28, 0, 12], radius: 11, isSectorSplit: true },
-      { id: 'm3-cp2', label: 'East Market', position: [74, 0, -12], radius: 11 },
-      { id: 'm3-cp3', label: 'North Junction', position: [44, 0, -68], radius: 11, isSectorSplit: true },
+      { id: 'm3-cp1', label: 'East  { id: 'm3-cp3', label: 'North Junction', position: [44, 0, -68], radius: 11, isSectorSplit: true },
     ],
     bonusGates: [
       { id: 'm3-bg1', label: '+5s Courier Boost', position: [56, 0, -38], radius: 8, bonusTimeSec: 5, isBonusGate: true },
