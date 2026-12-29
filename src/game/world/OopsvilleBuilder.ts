@@ -147,6 +147,10 @@ export function buildOopsville(
       roughnessMap: getAsphaltRoughnessMap(1, 1),
       color: '#9AA3AE',
       roughness: 0.88,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     })
   );
 
@@ -157,6 +161,7 @@ export function buildOopsville(
       bumpScale: 0.025,
       color: '#DCE2E8',
       roughness: 0.86,
+      side: THREE.DoubleSide,
     })
   );
 
@@ -326,7 +331,7 @@ function buildCurvedRoadSplines(
 
       if (i < segments) {
         const b = i * 2;
-        indices.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+        indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
       }
 
       // Vertical embankment skirt down into terrain (-0.9m) so slopes never gap
@@ -352,8 +357,8 @@ function buildCurvedRoadSplines(
         if (i < segments) {
           const cb = i * 4;
           curbIdx.push(
-            cb, cb + 4, cb + 1, cb + 1, cb + 4, cb + 5,
-            cb + 2, cb + 6, cb + 3, cb + 3, cb + 6, cb + 7
+            cb, cb + 1, cb + 4, cb + 1, cb + 5, cb + 4,
+            cb + 2, cb + 3, cb + 6, cb + 3, cb + 7, cb + 6
           );
         }
       }
