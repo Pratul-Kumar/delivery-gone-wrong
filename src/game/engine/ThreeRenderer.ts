@@ -102,13 +102,14 @@ export class ThreeRenderer {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.dprCap));
+    const swWebGL = this.isSoftwareWebGL();
+    this.renderer.setPixelRatio(swWebGL ? 1 : Math.min(window.devicePixelRatio || 1, cfg.dprCap));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
-    this.renderer.shadowMap.enabled = cfg.shadowsEnabled;
-    this.renderer.shadowMap.type = this.isSoftwareWebGL()
+    this.renderer.shadowMap.enabled = cfg.shadowsEnabled && !swWebGL;
+    this.renderer.shadowMap.type = swWebGL
       ? THREE.PCFShadowMap
       : THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
@@ -122,13 +123,13 @@ export class ThreeRenderer {
     this.scene.environmentIntensity = 0.85;
 
     const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.2, 540);
+    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.2, 1600);
 
     // Sunset Atmospheric Scattering Sky + Volumetric Clouds
     this.atmosphere = new AtmosphereSystem(this.scene);
 
     // Bake initial PMREM environment map for clearcoat & glass reflections (real GPUs & phones)
-    if (!this.isSoftwareWebGL()) {
+    if (!swWebGL) {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       this.envRenderTarget = pmrem.fromScene(this.scene, 0.04);
       this.scene.environment = this.envRenderTarget.texture;
@@ -142,7 +143,7 @@ export class ThreeRenderer {
     // Cascade 0: High-res near shadow frustum
     this.sunLight = new THREE.DirectionalLight('#FFD29D', 1.85);
     this.sunLight.position.copy(SUN_DIRECTION).multiplyScalar(95);
-    this.sunLight.castShadow = cfg.shadowsEnabled;
+    this.sunLight.castShadow = cfg.shadowsEnabled && !swWebGL;
     this.sunLight.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
     this.sunLight.shadow.camera.near = 5;
     this.sunLight.shadow.camera.far = 230;
@@ -180,14 +181,14 @@ export class ThreeRenderer {
         generateMipmaps: true,
         minFilter: THREE.LinearMipmapLinearFilter,
       });
-      this.cubeCamera = new THREE.CubeCamera(0.5, 650, this.cubeRenderTarget);
+      this.cubeCamera = new THREE.CubeCamera(0.5, 900, this.cubeRenderTarget);
       this.scene.add(this.cubeCamera);
       this.setupPostProcessing(container.clientWidth, container.clientHeight);
     }
   }
 
   private getFogDensity(preset: QualityPreset): number {
-    return preset === 'low' ? 0.0028 : preset === 'medium' ? 0.0021 : 0.0016;
+    return preset === 'low' ? 0.0017 : preset === 'medium' ? 0.00125 : 0.00095;
   }
 
   private isSoftwareWebGL(): boolean {
@@ -225,9 +226,10 @@ export class ThreeRenderer {
   applyQuality(preset: QualityPreset): void {
     this.quality = preset;
     const cfg = QUALITY_PRESETS[preset];
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.dprCap));
-    this.renderer.shadowMap.enabled = cfg.shadowsEnabled;
-    this.sunLight.castShadow = cfg.shadowsEnabled;
+    const swWebGL = this.isSoftwareWebGL();
+    this.renderer.setPixelRatio(swWebGL ? 1 : Math.min(window.devicePixelRatio || 1, cfg.dprCap));
+    this.renderer.shadowMap.enabled = cfg.shadowsEnabled && !swWebGL;
+    this.sunLight.castShadow = cfg.shadowsEnabled && !swWebGL;
     if (this.sunLight.shadow.mapSize.width !== cfg.shadowMapSize) {
       this.sunLight.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
       this.sunLight.shadow.map?.dispose();

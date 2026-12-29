@@ -116,7 +116,7 @@ export class GameEngine {
       this.vanStats
     );
     this.renderer.scene.add(this.van.mesh.root);
-    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
+    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], VAN_SPAWN.yaw);
     this.cargoBay = new CargoBay(this.van);
     this.npcs = new NpcManager(this.renderer.scene);
     this.comedyEvents = new ComedyEventManager(this.physics, this.renderer.scene);
@@ -318,7 +318,7 @@ export class GameEngine {
     const started = this.missions.startMission(missionId);
     if (started) {
       this.packages.clearAll();
-      this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
+      this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], VAN_SPAWN.yaw);
       const slotPose = this.cargoBay.getSlotWorldPose(0);
       const pkg = this.packages.spawnPackage(
         started.mission.packageType,
@@ -351,7 +351,7 @@ export class GameEngine {
   }
 
   retryLastMission(): void {
-    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], Math.PI);
+    this.van.resetTo([VAN_SPAWN.x, VAN_SPAWN.y, VAN_SPAWN.z], VAN_SPAWN.yaw);
     this.acceptMission(this.lastPlayedMissionId);
   }
 
@@ -583,11 +583,18 @@ export class GameEngine {
         ? Math.min(1, carried.spec.carrySpeedFactor * mods.carryWeightBonus)
         : 1;
 
+      const activePkgId = this.missions.getActivePackageId();
+      const activePkg =
+        this.packages.getAllPackages().find((p) => p.id === activePkgId) ??
+        this.packages.getAllPackages()[0];
+
       this.accumulator += rawDt;
       let subSteps = 0;
       while (this.accumulator >= FIXED_DT && subSteps < 6) {
         this.player.capturePrevTransform();
         this.van.capturePrevTransform();
+        this.npcs.capturePrevTransforms();
+        this.comedyEvents.capturePrevTransforms();
 
         if (this.mode === 'walking') {
           this.player.step(FIXED_DT, {
@@ -604,7 +611,7 @@ export class GameEngine {
         } else {
           const effects = this.comedyEvents.getActiveEffects();
           if (inputState.hornHeld) {
-            this.comedyEvents.onHornPressed(this.van);
+            this.comedyEvents.onHornPressed(this.van, this.npcs);
           }
           this.van.step(
             FIXED_DT,
@@ -640,8 +647,43 @@ export class GameEngine {
         physicsMs += this.physics.step();
         this.packages.step(FIXED_DT, nowMs, this.player, this.van, this.cargoBay);
 
+        const stepFocus =
+          this.mode === 'driving'
+            ? this.van.getPosition(this.vanPosScratch)
+            : this.player.getPosition(this.playerPosScratch);
+        this.npcs.step(FIXED_DT, stepFocus);
+        this.comedyEvents.step(
+          FIXED_DT,
+          nowMs / 1000,
+          this.missions.getActiveMission()?.id ?? null,
+          this.mode === 'driving',
+          this.van,
+          this.packages,
+          this.npcs,
+          {
+            onMemeStop: (stop) => {
+              this.sound.playMemeCue(stop.type);
+              if (stop.timeBonusSec > 0) {
+                this.missions.addBonusTime(stop.timeBonusSec, `+${stop.timeBonusSec}s PETROL`);
+              }
+            },
+            onComboEvent: (combo) => {
+              this.sound.playComboUp(combo);
+              this.missions.recordCombo(combo);
+            },
+            onObstacleHit: (damage) => {
+              if (activePkg) {
+                activePkg.hp = Math.max(0, activePkg.hp - damage);
+              }
+              this.sound.playFragileHit();
+            },
+          }
+        );
+
         this.player.captureCurrTransform();
         this.van.captureCurrTransform();
+        this.npcs.captureCurrTransforms();
+        this.comedyEvents.captureCurrTransforms();
 
         this.accumulator -= FIXED_DT;
         subSteps += 1;
@@ -650,16 +692,14 @@ export class GameEngine {
       const alpha = clamp(this.accumulator / FIXED_DT, 0, 1);
       this.player.applyInterpolatedPose(alpha);
       this.van.applyInterpolatedPose(alpha);
+      this.npcs.applyInterpolatedPose(alpha);
+      this.comedyEvents.applyInterpolatedPose(alpha);
 
       const activeFocus =
         this.mode === 'driving'
           ? this.van.getInterpolatedPosition(this.vanPosScratch)
           : this.player.getInterpolatedPosition(this.playerPosScratch);
 
-      const activePkgId = this.missions.getActivePackageId();
-      const activePkg =
-        this.packages.getAllPackages().find((p) => p.id === activePkgId) ??
-        this.packages.getAllPackages()[0];
       const pkgHp = activePkg ? activePkg.hp : 100;
       const pkgMaxHp = activePkg ? activePkg.maxHp : 100;
 
@@ -734,40 +774,14 @@ export class GameEngine {
         this.renderer.setMotionBlur(0);
       }
       this.particles.update(rawDt, this.renderer.camera.position);
-      this.npcs.step(rawDt, activeFocus);
-      this.comedyEvents.step(
-        rawDt,
-        nowMs / 1000,
-        this.missions.getActiveMission()?.id ?? null,
-        this.mode === 'driving',
-        this.van,
-        this.packages,
-        this.npcs,
-        {
-          onMemeStop: (stop) => {
-            this.sound.playMemeCue(stop.type);
-            if (stop.timeBonusSec > 0) {
-              this.missions.addBonusTime(stop.timeBonusSec, `+${stop.timeBonusSec}s PETROL`);
-            }
-          },
-          onComboEvent: (combo) => {
-            this.sound.playComboUp(combo);
-            this.missions.recordCombo(combo);
-          },
-          onObstacleHit: (damage) => {
-            if (activePkg) {
-              activePkg.hp = Math.max(0, activePkg.hp - damage);
-            }
-            this.sound.playFragileHit();
-          },
-        }
-      );
       this.sound.updateEngine(this.mode === 'driving', this.van.getSpeedKmh(), this.van.isBoosting());
     } else {
       this.input.consumeState();
       this.accumulator = 0;
       this.player.applyInterpolatedPose(1);
       this.van.applyInterpolatedPose(1);
+      this.npcs.applyInterpolatedPose(1);
+      this.comedyEvents.applyInterpolatedPose(1);
     }
 
     const focusPos =
@@ -798,6 +812,7 @@ export class GameEngine {
       focusPos.z
     );
     this.renderer.updateShadowFocus(focusPos.x, focusPos.z, rawDt);
+    this.worldBuild.update(nowMs * 0.001);
     this.renderer.render();
     this.perf.recordFrame(rawDt, physicsMs, this.renderer.renderer);
 
@@ -879,6 +894,7 @@ export class GameEngine {
       touchMode: this.touchMode,
       tiltSteerEnabled: this.tiltSteerEnabled,
       vanPos: [focusPos.x, focusPos.z],
+      vanYaw: this.van.getHeadingYaw(),
       perf: this.perf.getMetrics(),
     };
   }

@@ -23,23 +23,33 @@ describe('race courses, meme stops, and DNF scoring', () => {
     expect(types.has('pothole_patch')).toBe(true);
 
     expect(resolveMemeAudioUrl('final_stretch')).toBe('./audio/final_stretch.mp3');
+    expect(resolveMemeAudioUrl('final_stretch', '/delivery-gone-wrong/')).toBe(
+      '/delivery-gone-wrong/audio/final_stretch.mp3'
+    );
+    expect(resolveMemeAudioUrl('final_stretch', '/')).toBe('/audio/final_stretch.mp3');
     expect(MEME_AUDIO_SLOTS.finish.fallbackType).toBe('synth');
     expect(MEME_AUDIO_SLOTS.dnf.fallbackType).toBe('synth');
   });
 
-  it('advances checkpoints, adds bonus gate time, and triggers DNF on timeout', () => {
+  it('advances checkpoints, triggers M3 detour, adds bonus gate time, and triggers DNF on timeout', () => {
     const mm = new MissionManager();
-    const started = mm.startMission('m1');
+    const started = mm.startMission('m3');
     expect(started).not.toBeNull();
     const cp1 = started!.course.checkpoints[0]!;
+    const cp2 = started!.course.checkpoints[1]!;
     const bg1 = started!.course.bonusGates[0]!;
 
     const ev1 = mm.step(1.0, cp1.position, 100, 100);
     expect(ev1.checkpointReached?.id).toBe(cp1.id);
 
+    const ev2 = mm.step(1.0, cp2.position, 100, 100);
+    expect(ev2.checkpointReached?.id).toBe(cp2.id);
+    // M3 Wrong Address detour should now be active
+    expect(mm.getCurrentCheckpointSpec()?.id).toBe('m3-detour');
+
     const beforeBg = mm.getHud(100, 100, 'Box')!.timeRemainingSec;
-    const ev2 = mm.step(0.5, bg1.position, 100, 100);
-    expect(ev2.bonusGateReached?.id).toBe(bg1.id);
+    const evBg = mm.step(0.5, bg1.position, 100, 100);
+    expect(evBg.bonusGateReached?.id).toBe(bg1.id);
     const afterBg = mm.getHud(100, 100, 'Box')!.timeRemainingSec;
     expect(afterBg).toBeGreaterThan(beforeBg);
 

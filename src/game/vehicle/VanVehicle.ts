@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CollisionGroup, packCollisionGroups, VEHICLE_COLLISION_GROUPS } from '../physics/CollisionGroups';
+import { getSurfaceHeightAt, TOWN_BOUNDS } from '../world/oopsvilleMap';
 import { VanMesh } from './VanMesh';
 
 export interface VanDriveInput {
@@ -298,14 +299,14 @@ export class VanVehicle {
       this.driftChargeSec = 0;
     }
 
-    const speedFactor = Math.min(1, absSpeed / 6.5);
+    const speedFactor = Math.min(1, absSpeed / 5.2);
     const steerSign = this.forwardSpeed >= -0.2 ? 1 : -1;
     const turnRate =
-      (this.drifting ? 2.55 : 1.95) * handlingFactor * speedFactor * steerSign;
+      (this.drifting ? 2.85 : 2.35) * handlingFactor * speedFactor * steerSign;
     this.yaw += (turnInput + wobble * 1.4) * turnRate * dt;
 
-    const targetLateral = this.drifting ? -turnInput * absSpeed * 0.24 : 0;
-    const lateralGrip = (this.drifting ? 4.2 : 11.5) * gripFactor;
+    const targetLateral = this.drifting ? -turnInput * absSpeed * 0.2 : 0;
+    const lateralGrip = (this.drifting ? 5.8 : 16.5) * gripFactor;
     this.lateralSpeed += (targetLateral - this.lateralSpeed) * Math.min(1, lateralGrip * dt);
 
     const sinY = Math.sin(this.yaw);
@@ -344,13 +345,12 @@ export class VanVehicle {
         const nx = hit.normal1.x;
         const nz = hit.normal1.z;
         const horizN = Math.hypot(nx, nz);
-        // Only block/slide against vertical walls/barriers (ignore flat road ramps)
-        if (horizN > 0.45) {
+        // Only block/slide against vertical walls/barriers (ignore road ramps & banked terrain)
+        if (horizN > 0.52) {
           const nrmX = nx / horizN;
           const nrmZ = nz / horizN;
           const impactSpeed = Math.abs(this.forwardSpeed);
           const vn = vx * nrmX + vz * nrmZ;
-          // Push slightly clear of wall and slide along tangent
           const slideVx = vn < 0 ? vx - vn * nrmX : vx;
           const slideVz = vn < 0 ? vz - vn * nrmZ : vz;
           nextX = this.pos.x + slideVx * dt * 0.65 + nrmX * 0.08;
@@ -364,12 +364,14 @@ export class VanVehicle {
       }
     }
 
-    nextX = Math.max(-252, Math.min(252, nextX));
-    nextZ = Math.max(-242, Math.min(238, nextZ));
+    nextX = Math.max(TOWN_BOUNDS.minX + 8, Math.min(TOWN_BOUNDS.maxX - 8, nextX));
+    nextZ = Math.max(TOWN_BOUNDS.minZ + 8, Math.min(TOWN_BOUNDS.maxZ - 8, nextZ));
 
-    const frontProbe = this.sampleGroundY(nextX + sinY * 1.45, this.pos.y + 1.8, nextZ + cosY * 1.45);
-    const rearProbe = this.sampleGroundY(nextX - sinY * 1.45, this.pos.y + 1.8, nextZ - cosY * 1.45);
-    const centerProbe = this.sampleGroundY(nextX, this.pos.y + 1.8, nextZ);
+    const frontProbe = getSurfaceHeightAt(nextX + sinY * 1.45, nextZ + cosY * 1.45);
+    const rearProbe = getSurfaceHeightAt(nextX - sinY * 1.45, nextZ - cosY * 1.45);
+    const centerRay = this.sampleGroundY(nextX, this.pos.y + 2.8, nextZ);
+    const centerAnalytic = getSurfaceHeightAt(nextX, nextZ);
+    const centerProbe = Math.max(centerRay, centerAnalytic);
     const groundY = Math.max(centerProbe, (frontProbe + rearProbe) * 0.5);
 
     if (this.grounded) {
@@ -431,13 +433,13 @@ export class VanVehicle {
     const hit = this.physics.castWorldRay(
       { x, y: fromY, z },
       { x: 0, y: -1, z: 0 },
-      8.0,
+      12.0,
       WORLD_RAY_FILTER
     );
     if (hit !== null) {
       return fromY - hit;
     }
-    return 0;
+    return getSurfaceHeightAt(x, z);
   }
 
   recoverUpright(): void {

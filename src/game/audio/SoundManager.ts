@@ -1,4 +1,4 @@
-import { MEME_AUDIO_SLOTS, type MemeAudioSlotId } from '../../data/memeStops';
+import { MEME_AUDIO_SLOTS, resolveMemeAudioUrl, type MemeAudioSlotId } from '../world/oopsvilleMap';
 
 export interface AudioSettings {
   muted: boolean;
@@ -70,7 +70,11 @@ export class SoundManager {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     this.manifestLoaded = true;
     try {
-      const resp = await fetch('./audio/manifest.json', { cache: 'no-cache' });
+      const manifestUrl =
+        typeof window !== 'undefined' && window.location?.pathname?.startsWith('/delivery-gone-wrong')
+          ? '/delivery-gone-wrong/audio/manifest.json'
+          : '/audio/manifest.json';
+      const resp = await fetch(manifestUrl, { cache: 'no-cache' });
       if (!resp.ok) return;
       const data = (await resp.json()) as AudioManifest;
       if (data && data.slots) {
@@ -257,7 +261,7 @@ export class SoundManager {
         this.playBuffer(cached, MEME_AUDIO_SLOTS[slotId].defaultVolume);
         return;
       }
-      void this.tryPlayCustomSlot(slotId, customRel);
+      void this.tryPlayCustomSlot(slotId, resolveMemeAudioUrl(slotId));
       return;
     }
 

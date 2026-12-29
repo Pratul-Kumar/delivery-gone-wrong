@@ -19,16 +19,37 @@ test('Phase 4 Time-Attack Race Milestone: Accept -> Drive + Boost -> Checkpoints
 
   await page.goto('/');
   await page.getByTestId('play-button').click();
-  await page.getByTestId('quick-accept-m1').click();
 
   await expect(page.getByTestId('hud-mission-title')).toBeVisible({ timeout: 5000 });
   await expect(page.getByTestId('hud-timer')).toBeVisible();
   await expect(page.getByTestId('hud-boost-bar')).toBeVisible();
+  await expect(page.locator('[aria-label="Oopsville Live Radar Minimap"] canvas')).toBeVisible();
 
-  // Drive with boost and verify deterministic arcade acceleration
+  const initialDist = await page.evaluate(() => {
+    const eng = (window as unknown as {
+      __DGW_ENGINE__: { buildSnapshot: () => { mission?: { distanceMeters: number } | null } };
+    }).__DGW_ENGINE__;
+    return eng.buildSnapshot().mission?.distanceMeters ?? 999;
+  });
+
+  // Drive with boost and verify deterministic arcade acceleration toward Gate 1
   await page.keyboard.down('KeyW');
   await page.keyboard.down('ShiftLeft');
-  await page.waitForTimeout(1000);
+  await expect
+    .poll(
+      async () =>
+        page.evaluate((startDist) => {
+          const eng = (window as unknown as {
+            __DGW_ENGINE__: {
+              buildSnapshot: () => { speedKmh: number; mission?: { distanceMeters: number } | null };
+            };
+          }).__DGW_ENGINE__;
+          const s = eng.buildSnapshot();
+          return s.speedKmh > 15 && (s.mission?.distanceMeters ?? 999) < startDist;
+        }, initialDist),
+      { timeout: 6500 }
+    )
+    .toBe(true);
   await page.keyboard.up('ShiftLeft');
   await page.keyboard.up('KeyW');
 
@@ -39,6 +60,7 @@ test('Phase 4 Time-Attack Race Milestone: Accept -> Drive + Boost -> Checkpoints
           mode: string;
           speedKmh: number;
           boostMeter?: number;
+          mission?: { distanceMeters: number } | null;
           perf: { fps: number; drawCalls: number };
         };
       };
@@ -47,6 +69,7 @@ test('Phase 4 Time-Attack Race Milestone: Accept -> Drive + Boost -> Checkpoints
   });
   expect(driveSnap.mode).toBe('driving');
   expect(driveSnap.speedKmh).toBeGreaterThan(15);
+  expect(driveSnap.mission?.distanceMeters ?? 999).toBeLessThan(initialDist);
 
   // Run through Mission 1 checkpoints and finish gate
   await page.evaluate(() => {

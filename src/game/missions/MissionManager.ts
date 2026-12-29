@@ -253,21 +253,23 @@ export class MissionManager {
           this.checkpointIndex++;
           if (
             !this.redirected &&
-            this.activeMission.redirectDestinationId &&
-            this.activeCourse.detourAtCheckpointIndex === prevIdx
+            this.activeCourse.detourAtCheckpointIndex === prevIdx &&
+            (this.activeCourse.detourCheckpoint || this.activeMission.redirectDestinationId)
           ) {
             this.redirected = true;
             if (this.activeCourse.detourCheckpoint) {
               this.detourPending = true;
             }
-            const redir = CUSTOMER_DESTINATIONS.find(
-              (d) => d.id === this.activeMission?.redirectDestinationId
-            );
+            const redir = this.activeMission.redirectDestinationId
+              ? CUSTOMER_DESTINATIONS.find(
+                  (d) => d.id === this.activeMission?.redirectDestinationId
+                )
+              : undefined;
             if (redir) {
               events.redirectedTo = redir;
-              this.lastSplitDeltaText = 'WRONG ADDRESS! REROUTING!';
-              this.splitBannerTimer = 3.2;
             }
+            this.lastSplitDeltaText = 'WRONG ADDRESS! REROUTING!';
+            this.splitBannerTimer = 3.2;
           }
         }
       }

@@ -17,25 +17,18 @@ test('Phase 3: Pick up package, carry, load into van cargo, unload, and throw', 
 
   await page.goto('/');
   await page.getByTestId('play-button').click();
-  await page.getByTestId('quick-accept-m1').click();
+  await expect(page.getByTestId('hud-mission-title')).toBeVisible({ timeout: 5000 });
   await page.waitForTimeout(350);
 
   // Exit van into walking mode
   await page.keyboard.press('KeyE');
   await page.waitForTimeout(300);
 
-  // Walk around to rear tailgate until Unload prompt appears
+  // Walk backward alongside the van to the rear tailgate until Unload prompt appears
   const prompt = page.getByTestId('interaction-prompt');
-  for (let i = 0; i < 12; i++) {
-    if ((await prompt.isVisible()) && (await prompt.textContent())?.includes('Unload')) break;
-    await page.keyboard.down('KeyS');
-    await page.keyboard.down('KeyD');
-    await page.waitForTimeout(220);
-    await page.keyboard.up('KeyS');
-    await page.keyboard.up('KeyD');
-  }
-
-  await expect(prompt).toContainText('Unload', { timeout: 5000 });
+  await page.keyboard.down('KeyS');
+  await expect(prompt).toContainText('Unload', { timeout: 9000 });
+  await page.keyboard.up('KeyS');
 
   // Unload from van cargo -> carrying
   await page.keyboard.press('KeyE');

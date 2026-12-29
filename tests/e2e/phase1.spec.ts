@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('Phase 1: Oopsville 3D world, player movement, camera, and mobile controls', async ({
+test('Phase 1: Oopsville 3D world, van movement, camera, and mobile controls', async ({
   page,
   isMobile,
 }, testInfo) => {
@@ -29,26 +29,42 @@ test('Phase 1: Oopsville 3D world, player movement, camera, and mobile controls'
   expect(box!.width).toBeGreaterThan(200);
   expect(box!.height).toBeGreaterThan(200);
 
-  // Wait for initial physics settle
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(400);
 
   const before = await page.evaluate(() => {
-    const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { playerPos: { x: number; y: number; z: number }; perf: { fps: number; drawCalls: number } } } }).__DGW_ENGINE__;
+    const eng = (window as unknown as {
+      __DGW_ENGINE__: {
+        buildSnapshot: () => {
+          playerPos: { x: number; y: number; z: number };
+          perf: { fps: number; drawCalls: number };
+        };
+      };
+    }).__DGW_ENGINE__;
     return eng.buildSnapshot();
   });
 
   if (isMobile) {
     await expect(page.getByTestId('mobile-controls')).toBeVisible();
-    const stick = page.getByTestId('virtual-joystick');
-    const sBox = await stick.boundingBox();
-    expect(sBox).not.toBeNull();
-    const cx = sBox!.x + sBox!.width / 2;
-    const cy = sBox!.y + sBox!.height / 2;
-    await page.mouse.move(cx, cy);
-    await page.mouse.down();
-    await page.mouse.move(cx, cy - 36, { steps: 6 });
-    await page.waitForTimeout(600);
-    await page.mouse.up();
+    await expect(page.getByTestId('mobile-steer-pad')).toBeVisible();
+    const gasBtn = page.getByTestId('touch-gas');
+    await gasBtn.dispatchEvent('pointerdown');
+    await expect
+      .poll(
+        async () =>
+          page.evaluate((start) => {
+            const eng = (window as unknown as {
+              __DGW_ENGINE__: {
+                buildSnapshot: () => { playerPos: { x: number; z: number } };
+              };
+            }).__DGW_ENGINE__;
+            const p = eng.buildSnapshot().playerPos;
+            return Math.hypot(p.x - start.x, p.z - start.z);
+          }, before.playerPos),
+        { timeout: 6500 }
+      )
+      .toBeGreaterThan(1.5);
+    await gasBtn.dispatchEvent('pointerup');
+    await page.getByRole('button', { name: 'Stats' }).click();
   } else {
     await page.keyboard.down('ShiftLeft');
     await page.keyboard.down('KeyW');
@@ -56,25 +72,33 @@ test('Phase 1: Oopsville 3D world, player movement, camera, and mobile controls'
       .poll(
         async () =>
           page.evaluate((start) => {
-            const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { playerPos: { x: number; z: number } } } }).__DGW_ENGINE__;
+            const eng = (window as unknown as {
+              __DGW_ENGINE__: {
+                buildSnapshot: () => { playerPos: { x: number; z: number } };
+              };
+            }).__DGW_ENGINE__;
             const p = eng.buildSnapshot().playerPos;
             return Math.hypot(p.x - start.x, p.z - start.z);
           }, before.playerPos),
-        { timeout: 4000 }
+        { timeout: 6500 }
       )
-      .toBeGreaterThan(1.2);
-    await page.keyboard.press('Space');
-    await page.waitForTimeout(200);
+      .toBeGreaterThan(1.5);
     await page.keyboard.up('KeyW');
     await page.keyboard.up('ShiftLeft');
+    await page.keyboard.press('F3');
   }
 
-  // Toggle perf stats
-  await page.keyboard.press('F3');
   await expect(page.getByTestId('perf-panel')).toBeVisible();
 
   const after = await page.evaluate(() => {
-    const eng = (window as unknown as { __DGW_ENGINE__: { buildSnapshot: () => { playerPos: { x: number; y: number; z: number }; perf: { fps: number; drawCalls: number; physicsMs: number } } } }).__DGW_ENGINE__;
+    const eng = (window as unknown as {
+      __DGW_ENGINE__: {
+        buildSnapshot: () => {
+          playerPos: { x: number; y: number; z: number };
+          perf: { fps: number; drawCalls: number; physicsMs: number };
+        };
+      };
+    }).__DGW_ENGINE__;
     return eng.buildSnapshot();
   });
 
@@ -82,9 +106,11 @@ test('Phase 1: Oopsville 3D world, player movement, camera, and mobile controls'
     after.playerPos.x - before.playerPos.x,
     after.playerPos.z - before.playerPos.z
   );
-  console.log(`[${testInfo.project.name}] movedDist=${movedDist.toFixed(2)}m, fps=${after.perf.fps}, draws=${after.perf.drawCalls}, physMs=${after.perf.physicsMs}`);
+  console.log(
+    `[${testInfo.project.name}] movedDist=${movedDist.toFixed(2)}m, fps=${after.perf.fps}, draws=${after.perf.drawCalls}, physMs=${after.perf.physicsMs}`
+  );
 
-  expect(movedDist).toBeGreaterThan(1.0);
+  expect(movedDist).toBeGreaterThan(1.2);
   expect(after.perf.drawCalls).toBeGreaterThan(0);
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

@@ -93,6 +93,14 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     input.setTouchSteer(dir);
   };
 
+  const tryCapture = (el: EventTarget & Element, pointerId: number) => {
+    try {
+      el.setPointerCapture(pointerId);
+    } catch {
+      // Synthetic pointer events without active pointerId cannot be captured
+    }
+  };
+
   return (
     <div className="mobile-controls" data-testid="mobile-controls">
       {/* Right-side camera drag zone */}
@@ -101,7 +109,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         onPointerDown={(e) => {
           lookPointerId.current = e.pointerId;
           lastLookPos.current = { x: e.clientX, y: e.clientY };
-          e.currentTarget.setPointerCapture(e.pointerId);
+          tryCapture(e.currentTarget, e.pointerId);
         }}
         onPointerMove={(e) => {
           if (lookPointerId.current !== e.pointerId) return;
@@ -128,7 +136,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             data-testid="virtual-joystick"
             onPointerDown={(e) => {
               stickPointerId.current = e.pointerId;
-              e.currentTarget.setPointerCapture(e.pointerId);
+              tryCapture(e.currentTarget, e.pointerId);
               updateStick(e.clientX, e.clientY);
             }}
             onPointerMove={(e) => {
@@ -160,7 +168,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               type="button"
               className={`touch-btn ${sprintActive ? 'active' : ''}`}
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
+                tryCapture(e.currentTarget, e.pointerId);
                 setSprintActive(true);
                 input.setTouchSprint(true);
               }}
@@ -179,7 +187,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               type="button"
               className="touch-btn"
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
+                tryCapture(e.currentTarget, e.pointerId);
                 input.triggerJump();
               }}
             >
@@ -190,7 +198,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               className="touch-btn"
               data-testid="touch-interact"
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
+                tryCapture(e.currentTarget, e.pointerId);
                 input.triggerInteract();
               }}
             >
@@ -200,7 +208,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               type="button"
               className="touch-btn"
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
+                tryCapture(e.currentTarget, e.pointerId);
                 input.setTouchDrop(true);
               }}
               onPointerUp={() => input.setTouchDrop(false)}
@@ -219,7 +227,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               className="steer-rocker"
               onPointerDown={(e) => {
                 rockerPointerId.current = e.pointerId;
-                e.currentTarget.setPointerCapture(e.pointerId);
+                tryCapture(e.currentTarget, e.pointerId);
                 updateRocker(e.clientX);
               }}
               onPointerMove={(e) => {
@@ -261,7 +269,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               className={`utility-btn ${hornActive ? 'active' : ''}`}
               data-testid="touch-horn"
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
+                tryCapture(e.currentTarget, e.pointerId);
                 setHornActive(true);
                 input.setTouchHorn(true);
               }}
@@ -281,7 +289,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               className={`utility-btn ${vanOverturned ? 'warn' : ''}`}
               data-testid="touch-reset"
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
+                tryCapture(e.currentTarget, e.pointerId);
                 input.triggerRecover();
               }}
             >
@@ -297,7 +305,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
                 className={`touch-pill-btn drift-btn ${driftActive ? 'active' : ''}`}
                 data-testid="touch-drift"
                 onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
+                  tryCapture(e.currentTarget, e.pointerId);
                   setDriftActive(true);
                   input.setTouchDrift(true);
                 }}
@@ -317,7 +325,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
                 className={`touch-pill-btn boost-btn ${boostActive ? 'active' : ''}`}
                 data-testid="touch-boost"
                 onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
+                  tryCapture(e.currentTarget, e.pointerId);
                   setBoostActive(true);
                   input.setTouchBoost(true);
                 }}
@@ -339,7 +347,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
                 className={`pedal-btn rev ${revActive ? 'active' : ''}`}
                 data-testid="touch-rev"
                 onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
+                  tryCapture(e.currentTarget, e.pointerId);
                   setRevActive(true);
                   input.setTouchThrottle(-1);
                 }}
@@ -359,7 +367,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
                 className={`pedal-btn gas ${gasActive ? 'active' : ''}`}
                 data-testid="touch-gas"
                 onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
+                  tryCapture(e.currentTarget, e.pointerId);
                   setGasActive(true);
                   input.setTouchThrottle(1);
                 }}

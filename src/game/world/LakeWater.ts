@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { LAKE_CENTER, LAKE_RADIUS } from '../../utils/noise';
 import { SUN_DIRECTION } from './AtmosphereSystem';
+import { HARBOR_CENTER, HARBOR_WATER_LEVEL } from './oopsvilleMap';
+
+const HARBOR_RADIUS = 210;
 
 export class LakeWater {
   readonly mesh: THREE.Mesh;
@@ -27,7 +29,7 @@ export class LakeWater {
       magFilter: THREE.LinearFilter,
     });
 
-    this.geo = new THREE.CircleGeometry(LAKE_RADIUS + 4, 48);
+    this.geo = new THREE.CircleGeometry(HARBOR_RADIUS, 48);
     this.geo.rotateX(-Math.PI / 2);
 
     this.mat = new THREE.ShaderMaterial({
@@ -40,7 +42,7 @@ export class LakeWater {
         uSkyColor: { value: new THREE.Color('#E8996E') },
         uReflectMap: { value: this.reflectionTarget.texture },
         uUsePlanar: { value: enablePlanar ? 1.0 : 0.0 },
-        uRadius: { value: LAKE_RADIUS + 4 },
+        uRadius: { value: HARBOR_RADIUS },
         uRipples: { value: this.ripples },
       },
       vertexShader: `
@@ -49,7 +51,7 @@ export class LakeWater {
         varying vec2 vLocalXZ;
         void main() {
           vec3 pos = position;
-          float wave = sin(pos.x * 0.35 + uTime * 1.8) * 0.08 + cos(pos.z * 0.42 + uTime * 1.4) * 0.07;
+          float wave = sin(pos.x * 0.25 + uTime * 1.6) * 0.08 + cos(pos.z * 0.3 + uTime * 1.3) * 0.07;
           pos.y += wave;
           vLocalXZ = pos.xz;
           vec4 wp = modelMatrix * vec4(pos, 1.0);
@@ -72,10 +74,9 @@ export class LakeWater {
 
         void main() {
           vec3 viewDir = normalize(cameraPosition - vWorldPos);
-          float nx = cos(vLocalXZ.x * 0.65 + uTime * 2.1) * 0.09;
-          float nz = sin(vLocalXZ.y * 0.7 + uTime * 1.7) * 0.09;
+          float nx = cos(vLocalXZ.x * 0.45 + uTime * 2.0) * 0.09;
+          float nz = sin(vLocalXZ.y * 0.5 + uTime * 1.6) * 0.09;
 
-          // Interactive concentric ring ripple simulation
           float rippleGlow = 0.0;
           for (int i = 0; i < 4; i++) {
             vec4 r = uRipples[i];
@@ -107,29 +108,27 @@ export class LakeWater {
 
           vec3 col = mix(baseWater, reflCol, clamp(fresnel * 0.85 + 0.12, 0.0, 0.92));
 
-          // Sun specular sparkle
           vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
           float spec = pow(max(dot(normal, halfVec), 0.0), 90.0);
           col += vec3(1.0, 0.86, 0.62) * spec * 1.25;
 
-          // Shoreline + ripple crest foam
-          float foam = smoothstep(uRadius - 2.2, uRadius - 0.3, dist) * (0.5 + 0.5 * sin(dist * 2.5 - uTime * 2.5));
+          float foam = smoothstep(uRadius - 3.0, uRadius - 0.5, dist) * (0.5 + 0.5 * sin(dist * 2.5 - uTime * 2.5));
           col = mix(col, vec3(0.95, 0.96, 0.98), clamp(foam * 0.45 + rippleGlow, 0.0, 0.85));
 
-          gl_FragColor = vec4(col, 0.9);
+          gl_FragColor = vec4(col, 0.88);
         }
       `,
     });
 
     this.mesh = new THREE.Mesh(this.geo, this.mat);
-    this.mesh.position.set(LAKE_CENTER.x, -0.35, LAKE_CENTER.z);
+    this.mesh.position.set(HARBOR_CENTER.x, HARBOR_WATER_LEVEL + 0.04, HARBOR_CENTER.z);
     scene.add(this.mesh);
   }
 
   spawnRipple(worldX: number, worldZ: number, strength = 1.0): void {
-    const lx = worldX - LAKE_CENTER.x;
-    const lz = worldZ - LAKE_CENTER.z;
-    if (Math.hypot(lx, lz) > LAKE_RADIUS + 2) return;
+    const lx = worldX - HARBOR_CENTER.x;
+    const lz = worldZ - HARBOR_CENTER.z;
+    if (Math.hypot(lx, lz) > HARBOR_RADIUS + 2) return;
     this.ripples[this.rippleIndex]!.set(lx, lz, this.elapsed, strength);
     this.rippleIndex = (this.rippleIndex + 1) % this.ripples.length;
   }
@@ -151,32 +150,30 @@ export class LakeWater {
     this.frameCount += 1;
     this.mat.uniforms.uTime!.value = this.elapsed;
 
-    // Periodic ambient raindrop/fish ripples
     this.ambientRippleTimer += dt;
     if (this.ambientRippleTimer >= 1.35) {
       this.ambientRippleTimer = 0;
       const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * (LAKE_RADIUS * 0.75);
-      this.spawnRipple(LAKE_CENTER.x + Math.cos(a) * r, LAKE_CENTER.z + Math.sin(a) * r, 0.7);
+      const r = Math.random() * (HARBOR_RADIUS * 0.75);
+      this.spawnRipple(HARBOR_CENTER.x + Math.cos(a) * r, HARBOR_CENTER.z + Math.sin(a) * r, 0.7);
     }
 
     if (focusX !== undefined && focusZ !== undefined && this.frameCount % 12 === 0) {
-      if (Math.hypot(focusX - LAKE_CENTER.x, focusZ - LAKE_CENTER.z) < LAKE_RADIUS) {
+      if (Math.hypot(focusX - HARBOR_CENTER.x, focusZ - HARBOR_CENTER.z) < HARBOR_RADIUS) {
         this.spawnRipple(focusX, focusZ, 1.15);
       }
     }
 
-    // Only render planar reflection pass on High preset when near the lake (throttled every 2nd frame)
     if (this.planarEnabled && this.frameCount % 2 === 0) {
       const dist = Math.hypot(
-        mainCamera.position.x - LAKE_CENTER.x,
-        mainCamera.position.z - LAKE_CENTER.z
+        mainCamera.position.x - HARBOR_CENTER.x,
+        mainCamera.position.z - HARBOR_CENTER.z
       );
-      if (dist < 160) {
+      if (dist < 260) {
         this.mesh.visible = false;
         this.reflectCam.copy(mainCamera);
         this.reflectCam.position.y = -mainCamera.position.y - 0.7;
-        this.reflectCam.lookAt(LAKE_CENTER.x, -0.35, LAKE_CENTER.z);
+        this.reflectCam.lookAt(HARBOR_CENTER.x, HARBOR_WATER_LEVEL, HARBOR_CENTER.z);
         this.reflectCam.updateMatrixWorld();
 
         const prevTarget = renderer.getRenderTarget();

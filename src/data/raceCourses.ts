@@ -1,6 +1,6 @@
 export {
-  type RaceCheckpointSpec,
-  type RaceCourseSpec,
   RACE_COURSES,
   getRaceCourseForMission,
-} from './oopsvilleMap';
+  type RaceCheckpointSpec,
+  type RaceCourseSpec,
+} from '../game/world/oopsvilleMap';

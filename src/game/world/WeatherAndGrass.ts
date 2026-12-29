@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { LAKE_CENTER, poissonDiscScatter } from '../../utils/noise';
+import { poissonDiscScatter } from '../../utils/noise';
 import type { QualityPreset } from '../core/GameTypes';
 import { getSmokePuffTexture } from '../engine/ProceduralTextures';
+import { HARBOR_CENTER } from './oopsvilleMap';
 
 export class WeatherAndGrass {
   private readonly grassMesh: THREE.InstancedMesh;
@@ -128,11 +129,11 @@ export class WeatherAndGrass {
 
     for (let i = 0; i < mistCount; i++) {
       const a = (i / mistCount) * Math.PI * 2;
-      const r = 18 + (i % 3) * 7;
+      const r = 42 + (i % 3) * 18;
       this.mistPuffs.push({
-        x: LAKE_CENTER.x + Math.cos(a) * r,
+        x: HARBOR_CENTER.x + Math.cos(a) * r,
         y: 0.65 + (i % 2) * 0.35,
-        z: LAKE_CENTER.z + Math.sin(a) * r,
+        z: HARBOR_CENTER.z + Math.sin(a) * r,
         phase: i * 0.8,
         scale: 0.9 + (i % 3) * 0.35,
       });

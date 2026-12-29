@@ -1,12 +1,8 @@
 import * as THREE from 'three';
-import {
-  LAKE_CENTER,
-  LAKE_RADIUS,
-  poissonDiscScatter,
-  sampleTerrainHeight,
-} from '../../utils/noise';
+import { LAKE_CENTER, LAKE_RADIUS, poissonDiscScatter } from '../../utils/noise';
 import { getFoliageTexture, getPhotoscannedBarkTexture } from '../engine/ProceduralTextures';
 import { SUN_DIRECTION } from './AtmosphereSystem';
+import { sampleTerrainHeight, TOWN_BOUNDS } from './oopsvilleMap';
 
 const CHUNK_SIZE = 120;
 const CHUNK_SEGMENTS = 16;
@@ -111,10 +107,13 @@ export class ChunkStreamer {
     const worldCenterX = cx * CHUNK_SIZE;
     const worldCenterZ = cz * CHUNK_SIZE;
 
-    // Skip the flat inner town core where OopsvilleBuilder already owns the ground
-    const inTownCore =
-      Math.abs(worldCenterX) < 130 && Math.abs(worldCenterZ) < 130;
-    if (inTownCore) return;
+    // Skip inside TOWN_BOUNDS where OopsvilleBuilder owns the sculpted heightfield
+    const inBuilderBounds =
+      worldCenterX >= TOWN_BOUNDS.minX &&
+      worldCenterX <= TOWN_BOUNDS.maxX &&
+      worldCenterZ >= TOWN_BOUNDS.minZ &&
+      worldCenterZ <= TOWN_BOUNDS.maxZ;
+    if (inBuilderBounds) return;
 
     const group = new THREE.Group();
     group.name = `TerrainChunk_${key}`;

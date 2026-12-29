@@ -19,8 +19,7 @@ test('Phase 5: NPCs, traffic, horn reactions, and Web Audio unlock without error
 
   await page.goto('/');
   await page.getByTestId('play-button').click();
-  await page.getByTestId('accept-mission-m1').isVisible().catch(() => false);
-  await page.getByTestId('quick-accept-m1').click();
+  await expect(page.getByTestId('hud-mission-title')).toBeVisible({ timeout: 5000 });
   await page.waitForTimeout(250);
 
   // Drive onto Main Ave and honk near pedestrians

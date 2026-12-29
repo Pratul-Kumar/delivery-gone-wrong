@@ -3,6 +3,7 @@ import { GameEngine } from '../game/core/GameEngine';
 import type { HudSnapshot } from '../game/core/GameTypes';
 import { GarageModal } from './components/GarageModal';
 import { HowToPlayModal } from './components/HowToPlayModal';
+import { Minimap } from './components/Minimap';
 import { MissionBoardModal } from './components/MissionBoardModal';
 import { MobileControls } from './components/MobileControls';
 import { ResultScreen } from './components/ResultScreen';
@@ -194,31 +195,13 @@ export const App: React.FC = () => {
           </div>
 
           {hud.vanPos && (
-            <div className="minimap-badge" aria-label="Oopsville Mini-Map">
-              <svg viewBox="-195 -180 390 350" width="84" height="74">
-                <rect
-                  x="-164"
-                  y="-148"
-                  width="328"
-                  height="288"
-                  rx="24"
-                  fill="none"
-                  stroke="rgba(148,163,184,0.55)"
-                  strokeWidth="12"
-                />
-                <line x1="-164" y1="0" x2="164" y2="0" stroke="rgba(148,163,184,0.45)" strokeWidth="10" />
-                <line x1="0" y1="-148" x2="0" y2="140" stroke="rgba(148,163,184,0.45)" strokeWidth="10" />
-                {hud.mission?.targetPosition && (
-                  <circle
-                    cx={hud.mission.targetPosition[0]}
-                    cy={hud.mission.targetPosition[2]}
-                    r="13"
-                    fill="#38BDF8"
-                  />
-                )}
-                <circle cx={hud.vanPos[0]} cy={hud.vanPos[1]} r="12" fill="#FACC15" stroke="#0F172A" strokeWidth="4" />
-              </svg>
-            </div>
+            <Minimap
+              vanPos={hud.vanPos}
+              vanYaw={hud.vanYaw ?? 0}
+              missionId={hud.mission?.missionId ?? null}
+              checkpointIndex={hud.mission?.checkpointIndex ?? 0}
+              targetPosition={hud.mission?.targetPosition ?? null}
+            />
           )}
 
           <div className="hud-bottom" style={{ flexDirection: 'column', alignItems: 'center' }}>

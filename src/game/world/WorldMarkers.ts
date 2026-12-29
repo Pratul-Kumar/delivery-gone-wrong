@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getSurfaceHeightAt } from './oopsvilleMap';
 
 function createChevronTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -30,6 +31,7 @@ export class WorldMarkers {
   private readonly rightPillar: THREE.Mesh;
   private readonly crossbar: THREE.Mesh;
   private readonly holoPlane: THREE.Mesh;
+  private readonly beaconArrow: THREE.Mesh;
   private readonly ringMat: THREE.MeshBasicMaterial;
   private readonly beamMat: THREE.MeshBasicMaterial;
   private readonly archMat: THREE.MeshStandardMaterial;
@@ -51,6 +53,7 @@ export class WorldMarkers {
   private readonly pillarGeo: THREE.CylinderGeometry;
   private readonly crossbarGeo: THREE.BoxGeometry;
   private readonly holoGeo: THREE.PlaneGeometry;
+  private readonly beaconGeo: THREE.ConeGeometry;
   private readonly bonusArchGeo: THREE.TorusGeometry;
   private elapsed = 0;
 
@@ -65,7 +68,7 @@ export class WorldMarkers {
     });
     this.ringMesh = new THREE.Mesh(this.ringGeo, this.ringMat);
 
-    this.beamGeo = new THREE.CylinderGeometry(0.45, 1.1, 30, 12, 1, true);
+    this.beamGeo = new THREE.CylinderGeometry(0.45, 1.1, 34, 12, 1, true);
     this.beamMat = new THREE.MeshBasicMaterial({
       color: '#38BDF8',
       transparent: true,
@@ -74,16 +77,16 @@ export class WorldMarkers {
       depthWrite: false,
     });
     this.beamMesh = new THREE.Mesh(this.beamGeo, this.beamMat);
-    this.beamMesh.position.y = 15;
+    this.beamMesh.position.y = 17;
 
-    // Glowing holographic racing gate
+    // Glowing holographic checkpoint arch
     this.archMat = new THREE.MeshStandardMaterial({
       color: '#38BDF8',
       emissive: '#38BDF8',
       emissiveIntensity: 1.4,
       roughness: 0.25,
     });
-    this.holoGeo = new THREE.PlaneGeometry(8.4, 5.4);
+    this.holoGeo = new THREE.PlaneGeometry(9.0, 5.6);
     this.holoMat = new THREE.MeshBasicMaterial({
       color: '#38BDF8',
       transparent: true,
@@ -94,14 +97,20 @@ export class WorldMarkers {
     this.holoPlane = new THREE.Mesh(this.holoGeo, this.holoMat);
     this.holoPlane.position.y = 3.0;
 
-    this.pillarGeo = new THREE.CylinderGeometry(0.22, 0.28, 6.2, 10);
-    this.crossbarGeo = new THREE.BoxGeometry(9.2, 0.45, 0.45);
+    this.pillarGeo = new THREE.CylinderGeometry(0.24, 0.3, 6.4, 10);
+    this.crossbarGeo = new THREE.BoxGeometry(9.8, 0.48, 0.48);
     this.leftPillar = new THREE.Mesh(this.pillarGeo, this.archMat);
-    this.leftPillar.position.set(-4.4, 3.1, 0);
+    this.leftPillar.position.set(-4.7, 3.2, 0);
     this.rightPillar = new THREE.Mesh(this.pillarGeo, this.archMat);
-    this.rightPillar.position.set(4.4, 3.1, 0);
+    this.rightPillar.position.set(4.7, 3.2, 0);
     this.crossbar = new THREE.Mesh(this.crossbarGeo, this.archMat);
-    this.crossbar.position.set(0, 6.1, 0);
+    this.crossbar.position.set(0, 6.3, 0);
+
+    // Floating directional 3D beacon cone above the checkpoint gate
+    this.beaconGeo = new THREE.ConeGeometry(1.15, 2.3, 4);
+    this.beaconArrow = new THREE.Mesh(this.beaconGeo, this.archMat);
+    this.beaconArrow.position.set(0, 8.8, 0);
+    this.beaconArrow.rotation.x = Math.PI;
 
     this.group.add(
       this.ringMesh,
@@ -109,60 +118,63 @@ export class WorldMarkers {
       this.leftPillar,
       this.rightPillar,
       this.crossbar,
-      this.holoPlane
+      this.holoPlane,
+      this.beaconArrow
     );
     this.group.visible = false;
     scene.add(this.group);
 
-    // Bonus time gate arch (+5s)
+    // Bonus time gate arch (+Time)
     this.bonusRingMat = new THREE.MeshBasicMaterial({
       color: '#22C55E',
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.9,
     });
     this.bonusRingMesh = new THREE.Mesh(this.ringGeo, this.bonusRingMat);
-    this.bonusArchGeo = new THREE.TorusGeometry(3.8, 0.22, 8, 24, Math.PI);
-    const bonusArchMat = new THREE.MeshStandardMaterial({
+    this.bonusArchGeo = new THREE.TorusGeometry(3.8, 0.24, 8, 24, Math.PI);
+    const bonusMat = new THREE.MeshStandardMaterial({
       color: '#22C55E',
       emissive: '#22C55E',
-      emissiveIntensity: 1.2,
+      emissiveIntensity: 1.5,
+      roughness: 0.3,
     });
-    this.bonusArch = new THREE.Mesh(this.bonusArchGeo, bonusArchMat);
+    this.bonusArch = new THREE.Mesh(this.bonusArchGeo, bonusMat);
     this.bonusArch.position.y = 0.2;
     this.bonusGroup.add(this.bonusRingMesh, this.bonusArch);
     this.bonusGroup.visible = false;
     scene.add(this.bonusGroup);
 
-    // Glowing road GPS chevrons (no clipping 1px lines!)
+    // Directional glowing ground chevron route strip
     this.chevronTex = createChevronTexture();
-    this.dotGeo = new THREE.PlaneGeometry(2.6, 2.6);
+    this.dotGeo = new THREE.PlaneGeometry(2.2, 2.2);
     this.dotGeo.rotateX(-Math.PI / 2);
     this.dotMat = new THREE.MeshBasicMaterial({
       map: this.chevronTex,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.85,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    this.routeDots = new THREE.InstancedMesh(this.dotGeo, this.dotMat, 80);
+    this.routeDots = new THREE.InstancedMesh(this.dotGeo, this.dotMat, 120);
     this.routeDots.frustumCulled = false;
     this.routeDots.visible = false;
     scene.add(this.routeDots);
   }
 
-  setTarget(pos: { x: number; y: number; z: number } | null, colorHex = '#38BDF8'): void {
+  setTarget(pos: { x: number; y: number; z: number } | null, color = '#F5B942'): void {
     if (!pos) {
       this.group.visible = false;
       return;
     }
     this.group.visible = true;
-    this.group.position.set(pos.x, pos.y + 0.08, pos.z);
-    this.ringMat.color.set(colorHex);
-    this.beamMat.color.set(colorHex);
-    this.archMat.color.set(colorHex);
-    this.archMat.emissive.set(colorHex);
-    this.holoMat.color.set(colorHex);
+    const groundY = getSurfaceHeightAt(pos.x, pos.z);
+    this.group.position.set(pos.x, Math.max(pos.y, groundY) + 0.08, pos.z);
+    this.ringMat.color.set(color);
+    this.beamMat.color.set(color);
+    this.archMat.color.set(color);
+    this.archMat.emissive.set(color);
+    this.holoMat.color.set(color);
   }
 
   setBonusTarget(pos: { x: number; y: number; z: number } | null): void {
@@ -171,7 +183,8 @@ export class WorldMarkers {
       return;
     }
     this.bonusGroup.visible = true;
-    this.bonusGroup.position.set(pos.x, pos.y + 0.1, pos.z);
+    const groundY = getSurfaceHeightAt(pos.x, pos.z);
+    this.bonusGroup.position.set(pos.x, Math.max(pos.y, groundY) + 0.1, pos.z);
   }
 
   setRoute(
@@ -197,20 +210,20 @@ export class WorldMarkers {
       }
     }
 
-    // Place oriented glowing chevron arrows along the route, starting 8m ahead of the van
     let dotCount = 0;
     const tmp = new THREE.Vector3();
-    for (let i = 0; i < pts.length - 1 && dotCount < 80; i++) {
+    for (let i = 0; i < pts.length - 1 && dotCount < 120; i++) {
       const a = pts[i]!;
       const b = pts[i + 1]!;
       const segLen = a.distanceTo(b);
       const yaw = Math.atan2(b.x - a.x, b.z - a.z);
-      const steps = Math.max(1, Math.floor(segLen / 11));
-      for (let s = 1; s <= steps && dotCount < 80; s++) {
+      const steps = Math.max(1, Math.floor(segLen / 12));
+      for (let s = 1; s <= steps && dotCount < 120; s++) {
         const t = s / (steps + 1);
         if (i === 0 && t * segLen < 7.5) continue;
         tmp.lerpVectors(a, b, t);
-        this.dotDummy.position.set(tmp.x, tmp.y, tmp.z);
+        const surfY = getSurfaceHeightAt(tmp.x, tmp.z);
+        this.dotDummy.position.set(tmp.x, Math.max(tmp.y, surfY) + 0.28, tmp.z);
         this.dotDummy.rotation.set(0, yaw, 0);
         this.dotDummy.updateMatrix();
         this.routeDots.setMatrixAt(dotCount, this.dotDummy.matrix);
@@ -228,6 +241,8 @@ export class WorldMarkers {
     if (this.group.visible) {
       this.ringMesh.scale.set(pulse, 1, pulse);
       this.beamMesh.rotation.y += dt * 1.2;
+      this.beaconArrow.position.y = 8.8 + Math.sin(this.elapsed * 4.0) * 0.65;
+      this.beaconArrow.rotation.y += dt * 2.2;
     }
     if (this.bonusGroup.visible) {
       this.bonusRingMesh.scale.set(pulse * 0.9, 1, pulse * 0.9);
@@ -243,6 +258,7 @@ export class WorldMarkers {
     this.pillarGeo.dispose();
     this.crossbarGeo.dispose();
     this.holoGeo.dispose();
+    this.beaconGeo.dispose();
     this.bonusArchGeo.dispose();
     this.dotGeo.dispose();
     this.chevronTex.dispose();

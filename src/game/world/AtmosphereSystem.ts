@@ -28,7 +28,7 @@ export class AtmosphereSystem {
 
   constructor(scene: THREE.Scene) {
     // 9. Atmospheric Scattering Sky Dome (Sunset / शाम का आसमान)
-    this.skyGeo = new THREE.SphereGeometry(460, 20, 14);
+    this.skyGeo = new THREE.SphereGeometry(1350, 24, 16);
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,

@@ -1,13 +1,19 @@
 import * as THREE from 'three';
-import { CUSTOMER_DESTINATIONS } from '../../data/townLayout';
 import { getCarFlakeNormalMap } from '../engine/ProceduralTextures';
 import {
   createHighPolySedanBodyGeometry,
   createHighPolySedanGlassGeometry,
 } from '../vehicle/CarGeometry';
+import {
+  CUSTOMER_DESTINATIONS,
+  TOWN_NPCS,
+  getRoadSplineCurve,
+  getSurfaceHeightAt,
+  type TownNpcRole,
+} from '../world/oopsvilleMap';
 import { NpcMesh } from './NpcMesh';
 
-export type NpcRole = 'customer' | 'pedestrian' | 'shopkeeper';
+export type NpcRole = 'customer' | TownNpcRole;
 export type NpcState = 'idle' | 'walk' | 'react' | 'chase';
 
 interface NpcActor {
@@ -16,21 +22,40 @@ interface NpcActor {
   personality: 'friendly' | 'impatient' | 'confused' | 'angry' | 'dramatic';
   mesh: NpcMesh;
   pos: THREE.Vector3;
+  prevPos: THREE.Vector3;
+  currPos: THREE.Vector3;
+  yaw: number;
+  prevYaw: number;
+  currYaw: number;
   waypoints: Array<{ x: number; z: number }>;
   wpIndex: number;
   state: NpcState;
   reactTimer: number;
+  scatterVel: THREE.Vector2;
   speed: number;
+  hornReactive: boolean;
 }
 
 interface TrafficCar {
   mesh: THREE.Group;
   wheels: THREE.Mesh[];
-  waypoints: Array<{ x: number; z: number }>;
+  waypoints: Array<{ x: number; z: number; y: number }>;
   wpIndex: number;
   pos: THREE.Vector3;
+  prevPos: THREE.Vector3;
+  currPos: THREE.Vector3;
   yaw: number;
+  prevYaw: number;
+  currYaw: number;
   speed: number;
+  wheelSpin: number;
+  prevWheelSpin: number;
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
 }
 
 export class NpcManager {
@@ -50,131 +75,114 @@ export class NpcManager {
   }
 
   private spawnInitialNpcs(): void {
-    const pedRoutes: Array<{
-      id: string;
-      shirt: string;
-      pants: string;
-      hat?: string;
-      pts: Array<{ x: number; z: number }>;
-    }> = [
-      {
-        id: 'ped-1',
-        shirt: '#E07A5F',
-        pants: '#3D405B',
-        pts: [
-          { x: -65, z: -10 },
-          { x: 18, z: -10 },
-        ],
-      },
-      {
-        id: 'ped-2',
-        shirt: '#81B29A',
-        pants: '#2B2D42',
-        hat: '#F5B942',
-        pts: [
-          { x: 20, z: 10 },
-          { x: 102, z: 10 },
-        ],
-      },
-      {
-        id: 'ped-3',
-        shirt: '#F2CC8F',
-        pants: '#3D405B',
-        pts: [
-          { x: -102, z: 26 },
-          { x: -80, z: 68 },
-        ],
-      },
-      {
-        id: 'ped-4',
-        shirt: '#4E9ED8',
-        pants: '#222B36',
-        pts: [
-          { x: -10, z: -74 },
-          { x: -10, z: -18 },
-        ],
-      },
-      {
-        id: 'ped-5',
-        shirt: '#C06C84',
-        pants: '#355C7D',
-        pts: [
-          { x: 10, z: 20 },
-          { x: 10, z: 80 },
-        ],
-      },
-    ];
+    const cartWoodGeo = new THREE.BoxGeometry(0.95, 0.55, 1.35);
+    const cartWheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.1, 10);
+    cartWheelGeo.rotateZ(Math.PI / 2);
+    const cartCanopyGeo = new THREE.BoxGeometry(1.15, 0.12, 1.5);
+    const cartWoodMat = new THREE.MeshStandardMaterial({ color: '#A16207', roughness: 0.85 });
+    const cartWheelMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.9 });
+    const cartCanopyMat = new THREE.MeshStandardMaterial({ color: '#F97316', roughness: 0.6 });
+    const batonGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.55, 8);
+    const batonMat = new THREE.MeshStandardMaterial({
+      color: '#F87171',
+      emissive: '#EF4444',
+      emissiveIntensity: 0.9,
+    });
+    this.trafficGeos.push(cartWoodGeo, cartWheelGeo, cartCanopyGeo, batonGeo);
+    this.trafficMats.push(cartWoodMat, cartWheelMat, cartCanopyMat, batonMat);
 
-    for (const p of pedRoutes) {
-      const mesh = new NpcMesh({ shirt: p.shirt, pants: p.pants, hat: p.hat });
-      const start = p.pts[0]!;
-      mesh.root.position.set(start.x, 0.14, start.z);
+    for (const spec of TOWN_NPCS) {
+      const mesh = new NpcMesh({ shirt: spec.shirt, pants: spec.pants, hat: spec.hat });
+      const first = spec.waypoints[0] ?? [0, 0];
+      const surfY = getSurfaceHeightAt(first[0], first[1]);
+
+      if (spec.role === 'blocker_cart') {
+        const cartBody = new THREE.Mesh(cartWoodGeo, cartWoodMat);
+        cartBody.position.set(0, 0.55, 1.05);
+        cartBody.castShadow = true;
+        const canopy = new THREE.Mesh(cartCanopyGeo, cartCanopyMat);
+        canopy.position.set(0, 1.75, 1.05);
+        for (const wx of [-0.52, 0.52]) {
+          const w = new THREE.Mesh(cartWheelGeo, cartWheelMat);
+          w.position.set(wx, 0.24, 1.05);
+          mesh.root.add(w);
+        }
+        mesh.root.add(cartBody, canopy);
+      } else if (spec.role === 'traffic_marshal') {
+        const baton = new THREE.Mesh(batonGeo, batonMat);
+        baton.position.set(0, -0.42, 0.14);
+        baton.rotation.x = Math.PI / 3;
+        mesh.rightArm.add(baton);
+      }
+
+      const pos = new THREE.Vector3(first[0], surfY, first[1]);
+      mesh.root.position.copy(pos);
       this.scene.add(mesh.root);
+
       this.npcs.push({
-        id: p.id,
-        role: 'pedestrian',
+        id: spec.id,
+        role: spec.role,
         personality: 'friendly',
         mesh,
-        pos: new THREE.Vector3(start.x, 0.14, start.z),
-        waypoints: p.pts,
-        wpIndex: 1,
-        state: 'walk',
+        pos: pos.clone(),
+        prevPos: pos.clone(),
+        currPos: pos.clone(),
+        yaw: 0,
+        prevYaw: 0,
+        currYaw: 0,
+        waypoints: spec.waypoints.map(([x, z]) => ({ x, z })),
+        wpIndex: spec.waypoints.length > 1 ? 1 : 0,
+        state: spec.waypoints.length > 1 ? 'walk' : 'idle',
         reactTimer: 0,
-        speed: 2.2,
+        scatterVel: new THREE.Vector2(),
+        speed: spec.speed,
+        hornReactive: spec.hornReactive,
       });
     }
 
-    // Shopkeepers outside Bakery, Tech Shop, Cafe
-    const keepers = [
-      { id: 'shop-1', x: 25, z: 22, shirt: '#FFFFFF', hat: '#F16B59' },
-      { id: 'shop-2', x: 59, z: 22, shirt: '#4E9ED8', hat: '#222B36' },
-      { id: 'shop-3', x: 93, z: 22, shirt: '#50C878', hat: '#6D4C3D' },
-    ];
-    for (const k of keepers) {
-      const mesh = new NpcMesh({ shirt: k.shirt, pants: '#2B3A4A', hat: k.hat });
-      mesh.root.position.set(k.x, 0.14, k.z);
-      this.scene.add(mesh.root);
-      this.npcs.push({
-        id: k.id,
-        role: 'shopkeeper',
-        personality: 'friendly',
-        mesh,
-        pos: new THREE.Vector3(k.x, 0.14, k.z),
-        waypoints: [{ x: k.x, z: k.z }],
-        wpIndex: 0,
-        state: 'idle',
-        reactTimer: 0,
-        speed: 0,
-      });
-    }
-
-    // Dedicated Mission Customer actor (moves to active mission destination)
+    // Dedicated Mission Customer actor (positioned at active mission finish destination)
     const custMesh = new NpcMesh({ shirt: '#F5B942', pants: '#222B36', hat: '#4E9ED8' });
     custMesh.root.visible = false;
     this.scene.add(custMesh.root);
+    const origin = new THREE.Vector3(0, 0, 0);
     this.npcs.push({
       id: 'active-customer',
       role: 'customer',
       personality: 'friendly',
       mesh: custMesh,
-      pos: new THREE.Vector3(0, 0.14, 0),
+      pos: origin.clone(),
+      prevPos: origin.clone(),
+      currPos: origin.clone(),
+      yaw: 0,
+      prevYaw: 0,
+      currYaw: 0,
       waypoints: [{ x: 0, z: 0 }],
       wpIndex: 0,
       state: 'idle',
       reactTimer: 0,
+      scatterVel: new THREE.Vector2(),
       speed: 3.4,
+      hornReactive: false,
     });
   }
 
   private spawnTrafficCars(): void {
-    const loop = [
-      { x: -164, z: -148 },
-      { x: 164, z: -148 },
-      { x: 164, z: 140 },
-      { x: -164, z: 140 },
+    const urbanLoop = [
+      { x: -164, z: -148, y: getSurfaceHeightAt(-164, -148) },
+      { x: 164, z: -148, y: getSurfaceHeightAt(164, -148) },
+      { x: 164, z: 140, y: getSurfaceHeightAt(164, 140) },
+      { x: -164, z: 140, y: getSurfaceHeightAt(-164, 140) },
     ];
-    const carColors = ['#E11D48', '#2563EB', '#10B981', '#F59E0B', '#E2E8F0'];
+    const outerCurve = getRoadSplineCurve('outer-ring');
+    const outerLoop: Array<{ x: number; z: number; y: number }> = [];
+    if (outerCurve) {
+      for (let i = 0; i < 24; i++) {
+        const pt = outerCurve.getPointAt(i / 24);
+        outerLoop.push({ x: pt.x, z: pt.z, y: pt.y });
+      }
+    }
 
+    const carColors = ['#E11D48', '#2563EB', '#10B981', '#F59E0B', '#E2E8F0', '#8B5CF6'];
     const sedanBodyGeo = createHighPolySedanBodyGeometry();
     const sedanGlassGeo = createHighPolySedanGlassGeometry();
     const bumperGeo = new THREE.BoxGeometry(1.94, 0.18, 0.18);
@@ -228,7 +236,6 @@ export class NpcManager {
       frontBumper.position.set(0, 0.34, 2.08);
       const rearBumper = new THREE.Mesh(bumperGeo, trimMat);
       rearBumper.position.set(0, 0.34, -2.08);
-
       group.add(body, glass, frontBumper, rearBumper);
 
       for (const sx of [-0.94, 0.94]) {
@@ -246,15 +253,9 @@ export class NpcManager {
       }
 
       const wheels: THREE.Mesh[] = [];
-      const wheelCoords: Array<[number, number]> = [
-        [-0.9, 1.32],
-        [0.9, 1.32],
-        [-0.9, -1.32],
-        [0.9, -1.32],
-      ];
-      for (const [wx, wz] of wheelCoords) {
+      for (const [wx, wz] of [[-0.9, 1.32], [0.9, 1.32], [-0.9, -1.32], [0.9, -1.32]]) {
         const tire = new THREE.Mesh(tireGeo, trimMat);
-        tire.position.set(wx, 0.36, wz);
+        tire.position.set(wx!, 0.36, wz!);
         tire.castShadow = true;
         const rim = new THREE.Mesh(rimGeo, rimMat);
         tire.add(rim);
@@ -269,25 +270,77 @@ export class NpcManager {
         wheels.push(tire);
       }
 
-      const wpIndex = idx % loop.length;
-      const startWp = loop[wpIndex]!;
-      const nextWp = loop[(wpIndex + 1) % loop.length]!;
-      const startPos = new THREE.Vector3(startWp.x, 0.06, startWp.z).lerp(
-        new THREE.Vector3(nextWp.x, 0.06, nextWp.z),
+      const useOuter = idx >= 3 && outerLoop.length >= 4;
+      const route = useOuter ? outerLoop : urbanLoop;
+      const wpIndex = idx % route.length;
+      const startWp = route[wpIndex]!;
+      const nextWp = route[(wpIndex + 1) % route.length]!;
+      const startPos = new THREE.Vector3(startWp.x, startWp.y + 0.04, startWp.z).lerp(
+        new THREE.Vector3(nextWp.x, nextWp.y + 0.04, nextWp.z),
         (idx * 0.23) % 0.85
       );
+      const yaw = Math.atan2(nextWp.x - startWp.x, nextWp.z - startWp.z);
       group.position.copy(startPos);
+      group.rotation.y = yaw;
       this.scene.add(group);
+
       this.trafficCars.push({
         mesh: group,
         wheels,
-        waypoints: loop,
-        wpIndex: (wpIndex + 1) % loop.length,
-        pos: startPos,
-        yaw: 0,
-        speed: 9.2 + (idx % 2) * 1.4,
+        waypoints: route,
+        wpIndex: (wpIndex + 1) % route.length,
+        pos: startPos.clone(),
+        prevPos: startPos.clone(),
+        currPos: startPos.clone(),
+        yaw,
+        prevYaw: yaw,
+        currYaw: yaw,
+        speed: useOuter ? 14.5 + (idx % 2) * 2.5 : 9.4 + (idx % 2) * 1.4,
+        wheelSpin: 0,
+        prevWheelSpin: 0,
       });
     });
+  }
+
+  capturePrevTransforms(): void {
+    for (const npc of this.npcs) {
+      npc.prevPos.copy(npc.currPos);
+      npc.prevYaw = npc.currYaw;
+    }
+    for (const car of this.trafficCars) {
+      car.prevPos.copy(car.currPos);
+      car.prevYaw = car.currYaw;
+      car.prevWheelSpin = car.wheelSpin;
+    }
+  }
+
+  captureCurrTransforms(): void {
+    for (const npc of this.npcs) {
+      npc.currPos.copy(npc.pos);
+      npc.currYaw = npc.yaw;
+    }
+    for (const car of this.trafficCars) {
+      car.currPos.copy(car.pos);
+      car.currYaw = car.yaw;
+    }
+  }
+
+  applyInterpolatedPose(alpha: number): void {
+    const t = Math.max(0, Math.min(1, alpha));
+    for (const npc of this.npcs) {
+      if (!npc.mesh.root.visible) continue;
+      npc.mesh.root.position.lerpVectors(npc.prevPos, npc.currPos, t);
+      npc.mesh.root.rotation.y = lerpAngle(npc.prevYaw, npc.currYaw, t);
+    }
+    for (const car of this.trafficCars) {
+      if (!car.mesh.visible) continue;
+      car.mesh.position.lerpVectors(car.prevPos, car.currPos, t);
+      car.mesh.rotation.y = lerpAngle(car.prevYaw, car.currYaw, t);
+      const spin = car.prevWheelSpin + (car.wheelSpin - car.prevWheelSpin) * t;
+      for (const w of car.wheels) {
+        w.rotation.x = spin;
+      }
+    }
   }
 
   setMissionCustomer(
@@ -305,8 +358,13 @@ export class NpcManager {
     if (!spot) return;
     this.activeCustomerSpotId = destinationId;
     cust.personality = personality;
-    cust.pos.set(spot.x + 1.8, spot.y, spot.z - 0.8);
-    cust.waypoints = [{ x: cust.pos.x, z: cust.pos.z }];
+    const cx = spot.x + 1.8;
+    const cz = spot.z - 0.8;
+    const cy = getSurfaceHeightAt(cx, cz);
+    cust.pos.set(cx, cy, cz);
+    cust.prevPos.copy(cust.pos);
+    cust.currPos.copy(cust.pos);
+    cust.waypoints = [{ x: cx, z: cz }];
     cust.state = 'idle';
     cust.mesh.root.position.copy(cust.pos);
     cust.mesh.root.visible = true;
@@ -314,15 +372,26 @@ export class NpcManager {
 
   triggerHornReaction(origin: THREE.Vector3): boolean {
     let reacted = false;
+    let scatteredCarts = 0;
     for (const npc of this.npcs) {
-      if (!npc.mesh.root.visible) continue;
-      if (npc.pos.distanceTo(origin) <= 12) {
+      if (!npc.mesh.root.visible || !npc.hornReactive) continue;
+      const dx = npc.pos.x - origin.x;
+      const dz = npc.pos.z - origin.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= 16 && dist > 0.05) {
         npc.state = 'react';
-        npc.reactTimer = 1.6;
+        npc.reactTimer = 1.8;
         reacted = true;
+        // Scatter NPCs / blocker carts radially out of the lane
+        const pushSpeed = npc.role === 'blocker_cart' ? 9.5 : 4.2;
+        npc.scatterVel.set((dx / dist) * pushSpeed, (dz / dist) * pushSpeed);
+        npc.yaw = Math.atan2(dx, dz);
+        if (npc.role === 'blocker_cart') scatteredCarts++;
       }
     }
-    if (reacted) {
+    if (scatteredCarts > 0) {
+      this.showReaction('Street Cart: "Whoa! Clearing the road!"', 2.2);
+    } else if (reacted) {
       this.showReaction('Pedestrian: "HEY! Watch the sidewalk!"', 2.2);
     }
     return reacted;
@@ -349,7 +418,7 @@ export class NpcManager {
 
   triggerJaywalkerNear(vanPos: THREE.Vector3): boolean {
     const nearest = this.npcs.find(
-      (n) => n.role === 'pedestrian' && n.pos.distanceTo(vanPos) <= 22
+      (n) => n.role === 'pedestrian' && n.pos.distanceTo(vanPos) <= 24
     );
     if (!nearest) return false;
     nearest.state = 'react';
@@ -372,27 +441,30 @@ export class NpcManager {
       this.reactionTimer = Math.max(0, this.reactionTimer - dt);
     }
 
-    // Update NPCs with distance culling
     for (const npc of this.npcs) {
       if (!npc.mesh.root.visible) continue;
       const dist = npc.pos.distanceTo(focusPos);
-      if (dist > 85) continue; // Pause distant NPCs
+      if (dist > 140) continue;
 
       if (npc.reactTimer > 0) {
         npc.reactTimer = Math.max(0, npc.reactTimer - dt);
-        if (npc.reactTimer === 0) {
-          npc.state = npc.role === 'pedestrian' ? 'walk' : 'idle';
+        if (npc.scatterVel.lengthSq() > 0.05) {
+          npc.pos.x += npc.scatterVel.x * dt;
+          npc.pos.z += npc.scatterVel.y * dt;
+          npc.scatterVel.multiplyScalar(Math.exp(-3.5 * dt));
         }
-      }
-
-      if (npc.state === 'chase') {
+        if (npc.reactTimer === 0) {
+          npc.scatterVel.set(0, 0);
+          npc.state = npc.waypoints.length > 1 ? 'walk' : 'idle';
+        }
+      } else if (npc.state === 'chase') {
         const dx = focusPos.x - npc.pos.x;
         const dz = focusPos.z - npc.pos.z;
         const d = Math.hypot(dx, dz);
         if (d > 2.2) {
           npc.pos.x += (dx / d) * npc.speed * dt;
           npc.pos.z += (dz / d) * npc.speed * dt;
-          npc.mesh.root.rotation.y = Math.atan2(dx, dz);
+          npc.yaw = Math.atan2(dx, dz);
         }
       } else if (npc.state === 'walk' && npc.waypoints.length > 1) {
         const target = npc.waypoints[npc.wpIndex]!;
@@ -404,47 +476,39 @@ export class NpcManager {
         } else {
           npc.pos.x += (dx / d) * npc.speed * dt;
           npc.pos.z += (dz / d) * npc.speed * dt;
-          npc.mesh.root.rotation.y = Math.atan2(dx, dz);
+          npc.yaw = Math.atan2(dx, dz);
         }
       } else if (npc.role === 'customer' && this.activeCustomerSpotId && dist < 14) {
-        // Customer turns to watch approaching courier
         const dx = focusPos.x - npc.pos.x;
         const dz = focusPos.z - npc.pos.z;
-        npc.mesh.root.rotation.y = Math.atan2(dx, dz);
+        npc.yaw = Math.atan2(dx, dz);
         if (npc.personality === 'impatient' && npc.reactTimer === 0) {
           npc.state = 'react';
         }
       }
 
-      npc.mesh.root.position.copy(npc.pos);
-      if (dist <= 50) {
+      npc.pos.y = getSurfaceHeightAt(npc.pos.x, npc.pos.z);
+      if (dist <= 75) {
         npc.mesh.animate(dt, npc.state);
       }
     }
 
-    // Update perimeter traffic cars with distance visibility culling
     for (const car of this.trafficCars) {
       const target = car.waypoints[car.wpIndex]!;
       const dx = target.x - car.pos.x;
       const dz = target.z - car.pos.z;
       const d = Math.hypot(dx, dz);
-      if (d < 1.2) {
+      if (d < 2.0) {
         car.wpIndex = (car.wpIndex + 1) % car.waypoints.length;
       } else {
         const distToPlayer = car.pos.distanceTo(focusPos);
         const curSpeed = distToPlayer < 10 ? 0.5 : car.speed;
         car.pos.x += (dx / d) * curSpeed * dt;
         car.pos.z += (dz / d) * curSpeed * dt;
-        car.mesh.visible = distToPlayer <= 280;
-        if (car.mesh.visible) {
-          car.yaw = Math.atan2(dx, dz);
-          car.mesh.position.copy(car.pos);
-          car.mesh.rotation.y = car.yaw;
-          const spinDelta = (curSpeed / 0.35) * dt;
-          for (const w of car.wheels) {
-            w.rotation.x += spinDelta;
-          }
-        }
+        car.pos.y = getSurfaceHeightAt(car.pos.x, car.pos.z) + 0.04;
+        car.mesh.visible = distToPlayer <= 420;
+        car.yaw = Math.atan2(dx, dz);
+        car.wheelSpin += (curSpeed / 0.35) * dt;
       }
     }
   }
