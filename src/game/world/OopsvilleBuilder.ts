@@ -72,7 +72,7 @@ export function buildOopsville(
     })
   );
 
-  const groundGeo = trackGeo(new THREE.PlaneGeometry(terrainW, terrainD, 64, 64));
+  const groundGeo = trackGeo(new THREE.PlaneGeometry(terrainW, terrainD, 160, 160));
   groundGeo.rotateX(-Math.PI / 2);
   const gPos = groundGeo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(gPos.count * 3);
@@ -137,37 +137,17 @@ export function buildOopsville(
     physics.addStaticBox({ x: w.x, y: 15, z: w.z, hx: w.hx, hy: 22, hz: w.hz });
   }
 
-  // 2. Materials for Roads & Sidewalks
+  // 2. Materials for Roads & Sidewalks (crisp uniform asphalt tiling without POM blur)
   const roadMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: getAsphaltTexture(18, 2),
-      bumpMap: getAsphaltBumpMap(18, 2),
-      bumpScale: 0.035,
-      roughnessMap: getAsphaltRoughnessMap(18, 2),
-      color: '#B8C0C8',
-      roughness: 0.86,
+      map: getAsphaltTexture(1, 1),
+      bumpMap: getAsphaltBumpMap(1, 1),
+      bumpScale: 0.025,
+      roughnessMap: getAsphaltRoughnessMap(1, 1),
+      color: '#9AA3AE',
+      roughness: 0.88,
     })
   );
-  roadMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uRoadHeight = { value: getAsphaltBumpMap(18, 2) };
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform sampler2D uRoadHeight;`
-      )
-      .replace(
-        '#include <map_fragment>',
-        `#ifdef USE_MAP
-          vec3 vDirR = normalize(vViewPosition);
-          vec2 pomRoadUv = vMapUv;
-          float hRoad = texture2D(uRoadHeight, pomRoadUv).r;
-          pomRoadUv -= vDirR.xy * (1.0 - hRoad) * 0.008;
-          vec4 sampledDiffuseColor = texture2D(map, pomRoadUv);
-          diffuseColor *= sampledDiffuseColor;
-        #endif`
-      );
-  };
 
   const sidewalkMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -187,10 +167,14 @@ export function buildOopsville(
 
   // 2a. Backward-compatible Urban Grid Roads (ROADS)
   for (const r of ROADS) {
-    const roadMesh = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(r.width, 0.08, r.length)),
-      roadMat
-    );
+    const roadGeo = trackGeo(new THREE.BoxGeometry(r.width, 0.08, r.length));
+    const uvAttr = roadGeo.attributes.uv as THREE.BufferAttribute;
+    const uScale = Math.max(1, r.width / 14);
+    const vScale = Math.max(1, r.length / 14);
+    for (let k = 0; k < uvAttr.count; k++) {
+      uvAttr.setXY(k, uvAttr.getX(k) * uScale, uvAttr.getY(k) * vScale);
+    }
+    const roadMesh = new THREE.Mesh(roadGeo, roadMat);
     roadMesh.position.set(r.x, 0.03, r.z);
     roadMesh.receiveShadow = true;
     root.add(roadMesh);
@@ -318,7 +302,9 @@ function buildCurvedRoadSplines(
       spec.points.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
       spec.closed
     );
-    const segments = spec.closed ? 64 : 44;
+    const segments = spec.closed ? 96 : 64;
+    const curveLen = Math.max(40, curve.getLength());
+    const vTiles = curveLen / 12;
     const halfW = spec.width * 0.5;
     const curbW = 0.85;
 
@@ -359,7 +345,7 @@ function buildCurvedRoadSplines(
       const ry = pt.y + bankLift;
 
       positions.push(lx, ly, lz, rx, ry, rz);
-      uvs.push(0, t * 24, 1, t * 24);
+      uvs.push(0, t * vTiles, 1, t * vTiles);
 
       if (i < segments) {
         const b = i * 2;

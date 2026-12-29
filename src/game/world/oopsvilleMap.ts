@@ -212,18 +212,18 @@ export const ROAD_SPLINES: RoadSplineSpec[] = [
   {
     id: 'central-s-curve',
     name: 'Central S-Curve Boulevard',
-    width: 15,
+    width: 14,
     closed: false,
     hasCurbs: true,
     hasCenterLine: true,
     hasGuardrails: false,
-    bankStrength: 0.05,
+    bankStrength: 0.04,
     points: [
-      [-164, 0.06, 140],
-      [-58, 0.06, 86],
-      [24, 0.06, 52],
-      [92, 0.06, 14],
-      [164, 0.06, 108],
+      [-164, 0.18, 140],
+      [-64, 0.18, 96],
+      [24, 0.18, 52],
+      [128, 0.18, 52],
+      [164, 0.18, 108],
       [265, 0.35, 195],
       [370, 0.48, 228],
       [430, 0.5, 250],
@@ -231,7 +231,7 @@ export const ROAD_SPLINES: RoadSplineSpec[] = [
   },
 ];
 
-// Precompute dense spline corridor segments so heightfield, colliders, and spawns share exact elevations.
+// Precompute dense spline + grid corridor segments so heightfield, colliders, and spawns share exact elevations.
 interface SplineSegmentSample {
   ax: number;
   az: number;
@@ -246,6 +246,30 @@ const SPLINE_CURVES = new Map<string, THREE.CatmullRomCurve3>();
 const CORRIDOR_SEGMENTS: SplineSegmentSample[] = [];
 
 (() => {
+  for (const r of ROADS) {
+    if (r.axis === 'x') {
+      CORRIDOR_SEGMENTS.push({
+        ax: r.x - r.width * 0.5,
+        az: r.z,
+        ay: 0.03,
+        bx: r.x + r.width * 0.5,
+        bz: r.z,
+        by: 0.03,
+        halfWidth: r.length * 0.5,
+      });
+    } else {
+      CORRIDOR_SEGMENTS.push({
+        ax: r.x,
+        az: r.z - r.length * 0.5,
+        ay: 0.03,
+        bx: r.x,
+        bz: r.z + r.length * 0.5,
+        by: 0.03,
+        halfWidth: r.width * 0.5,
+      });
+    }
+  }
+
   for (const spec of ROAD_SPLINES) {
     const curve = new THREE.CatmullRomCurve3(
       spec.points.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
@@ -303,14 +327,15 @@ function sampleRawTerrainHeight(x: number, z: number): number {
     return -4.2 * smooth;
   }
 
-  // 2. Sculpted Valley Floor inside urban Oopsville core
-  const vx = Math.max(0, Math.abs(x) - 188);
-  const vz = Math.max(0, Math.abs(z) - 178);
+  // 2. Broad sculpted valley floor inside urban Oopsville & main boulevards
+  const vx = Math.max(0, Math.abs(x) - 245);
+  const vz = Math.max(0, Math.abs(z) - 230);
   const valleyOut = Math.hypot(vx, vz);
   if (valleyOut <= 0.01) return 0;
 
-  const rimBlend = Math.min(1, valleyOut / 185);
+  const rimBlend = Math.min(1, valleyOut / 280);
   const smoothBlend = rimBlend * rimBlend * (3 - 2 * rimBlend);
+  const gentleRamp = smoothBlend * smoothBlend;
 
   // Multi-octave deterministic ridge noise for surrounding mountain rim & foothills
   const n1 = Math.sin(x * 0.0085 + 0.65) * Math.cos(z * 0.0085 - 0.35);
@@ -319,14 +344,13 @@ function sampleRawTerrainHeight(x: number, z: number): number {
   const ridge = Math.abs(n1 + n2) * 0.8 + 0.32 + n3;
 
   // Higher mountain rim in North / West / Hillside sectors
-  const rimBoost = x < -140 || z < -140 ? 1.55 : 1.05;
-  // Taper down gently toward southeast coastline
-  const seFade =
-    x > 210 && z > 130
-      ? Math.max(0, 1 - Math.min(1, ((x - 210) / 180) * ((z - 130) / 180)))
-      : 1;
+  const rimBoost = x < -150 || z < -150 ? 1.55 : 1.05;
+  // Clear mountain rim completely along Southeast Harbor / S-curve corridor
+  const seX = Math.max(0, Math.min(1, (x - 140) / 140));
+  const seZ = Math.max(0, Math.min(1, (z - 40) / 140));
+  const seFade = 1 - seX * seZ;
 
-  return Math.max(0, (ridge * 24 * rimBoost + 12.5) * smoothBlend * seFade);
+  return Math.max(0, (ridge * 28 * rimBoost + 14) * gentleRamp * seFade);
 }
 
 /**
@@ -336,7 +360,7 @@ function sampleRawTerrainHeight(x: number, z: number): number {
 export function sampleTerrainHeight(x: number, z: number): number {
   const raw = sampleRawTerrainHeight(x, z);
 
-  // Find closest road spline corridor
+  // Find closest road spline or street corridor
   let bestDist = Infinity;
   let bestRoadY = 0;
   let bestHalfW = 7;
@@ -360,16 +384,19 @@ export function sampleTerrainHeight(x: number, z: number): number {
     }
   }
 
-  // Keep roadbed slightly below spline ribbon (-0.16m) inside corridor, blending out across 18m skirt
-  const flatShoulder = bestHalfW + 2.4;
-  const blendWidth = 18.0;
+  // Depress curved spline / hillside roadbeds clearly below pavement across wide shoulder
+  // (> 1.5x terrain triangle span) so grass triangles NEVER bridge over a road deck,
+  // while keeping flat urban valley streets flush at y = 0.
+  const targetBedY = raw === 0 && bestRoadY <= 0.05 ? 0 : bestRoadY - 0.30;
+  const flatShoulder = bestHalfW + 9.0;
+  const blendWidth = 28.0;
   if (bestDist <= flatShoulder) {
-    return bestRoadY - 0.16;
+    return targetBedY;
   }
   if (bestDist < flatShoulder + blendWidth) {
     const t = (bestDist - flatShoulder) / blendWidth;
     const smoothT = t * t * (3 - 2 * t);
-    return (bestRoadY - 0.16) * (1 - smoothT) + raw * smoothT;
+    return targetBedY * (1 - smoothT) + raw * smoothT;
   }
 
   return raw;
@@ -604,9 +631,9 @@ export const BUILDINGS: BuildingSpec[] = [
     id: 'docks-warehouse',
     label: 'Harbor Freight Depot',
     district: 'docks',
-    x: 310,
-    y: Math.max(0, sampleTerrainHeight(310, 200)),
-    z: 200,
+    x: 315,
+    y: Math.max(0, sampleTerrainHeight(315, 268)),
+    z: 268,
     width: 24,
     height: 8.8,
     depth: 15,
@@ -946,7 +973,7 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     courseName: 'HQ -> Market Sprint',
     checkpoints: [
       cpOnSurface('m1-cp1', 'HQ Plaza Exit', 24, 52, 12, { isSectorSplit: true }),
-      cpOnSurface('m1-cp2', 'Central Boulevard', 92, 14, 12),
+      cpOnSurface('m1-cp2', 'Central Boulevard', 128, 52, 12),
       cpOnSurface('m1-cp3', 'Market Corner', 62, -28, 12, { isSectorSplit: true }),
       cpOnSurface('m1-cp4', 'Residential Approach', -12, -32, 13),
     ],
@@ -974,7 +1001,7 @@ export const RACE_COURSES: Record<string, RaceCourseSpec> = {
     courseName: 'Wrong Address Detour',
     checkpoints: [
       cpOnSurface('m3-cp1', 'HQ Launch Gate', 24, 52, 12, { isSectorSplit: true }),
-      cpOnSurface('m3-cp2', 'East Market Turn', 92, 14, 12),
+      cpOnSurface('m3-cp2', 'East Market Turn', 128, 52, 12),
       cpOnSurface('m3-cp3', 'North Junction', 44, -68, 12, { isSectorSplit: true }),
     ],
     bonusGates: [
