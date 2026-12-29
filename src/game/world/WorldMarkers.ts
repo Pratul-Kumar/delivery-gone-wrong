@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sampleTerrainHeight } from './oopsvilleMap';
 
 function createChevronTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -219,7 +220,8 @@ export class WorldMarkers {
         const t = s / (steps + 1);
         if (i === 0 && t * segLen < 7.5) continue;
         tmp.lerpVectors(a, b, t);
-        this.dotDummy.position.set(tmp.x, tmp.y, tmp.z);
+        const groundY = sampleTerrainHeight(tmp.x, tmp.z);
+        this.dotDummy.position.set(tmp.x, Math.max(tmp.y, groundY) + 0.42, tmp.z);
         this.dotDummy.rotation.set(0, yaw, 0);
         this.dotDummy.updateMatrix();
         this.routeDots.setMatrixAt(dotCount, this.dotDummy.matrix);

@@ -1375,7 +1375,15 @@ function buildSplineRoad(
       const rx = pt.x + right.x * halfWidth;
       const rz = pt.z + right.z * halfWidth;
 
-      positions.push(lx, pt.y, lz, rx, pt.y, rz);
+      const roadY =
+        Math.max(
+          pt.y,
+          sampleTerrainHeight(pt.x, pt.z),
+          sampleTerrainHeight(lx, lz),
+          sampleTerrainHeight(rx, rz)
+        ) + 0.35;
+
+      positions.push(lx, roadY, lz, rx, roadY, rz);
       uvs.push(0, t * 18, 1, t * 18);
 
       if (i < segments) {
@@ -1388,7 +1396,7 @@ function buildSplineRoad(
         const clz = pt.z - right.z * (halfWidth + curbWidth);
         const crx = pt.x + right.x * (halfWidth + curbWidth);
         const crz = pt.z + right.z * (halfWidth + curbWidth);
-        const cy = pt.y + 0.08;
+        const cy = roadY + 0.08;
         curbPositions.push(clx, cy, clz, lx, cy, lz, rx, cy, rz, crx, cy, crz);
         curbUvs.push(0, t * 18, 0.2, t * 18, 0.8, t * 18, 1, t * 18);
         if (i < segments) {
@@ -1401,7 +1409,7 @@ function buildSplineRoad(
       }
 
       if (spec.hasCenterLine && i > 1 && i < segments - 1 && i % 2 === 0) {
-        dummy.position.set(pt.x, pt.y + 0.035, pt.z);
+        dummy.position.set(pt.x, roadY + 0.04, pt.z);
         dummy.rotation.set(0, -Math.atan2(tangent.z, tangent.x), 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -1413,7 +1421,7 @@ function buildSplineRoad(
         for (const side of [-1, 1]) {
           const gx = pt.x + right.x * side * (halfWidth + 0.55);
           const gz = pt.z + right.z * side * (halfWidth + 0.55);
-          dummy.position.set(gx, pt.y + 0.45, gz);
+          dummy.position.set(gx, roadY + 0.45, gz);
           dummy.rotation.set(0, yaw, 0);
           dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
